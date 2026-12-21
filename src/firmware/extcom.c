@@ -676,6 +676,21 @@ static int16_t process_bafang_display_read_range()
 
 		value = ((290u * value) + 5050u) / 100u;
 	}
+#elif DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+	if (app_get_lights())
+	{
+		value = shift_sensor_diag_activation_count();
+	}
+	else
+	{
+		value = shift_sensor_diag_raw_low_percent();
+	}
+
+	if (g_config.use_freedom_units)
+	{
+		// compensate for km -> miles conversion the display will do
+		value = (value * 161u) / 100u;
+	}
 #elif DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_POWER
 	if (app_get_lights())
 	{

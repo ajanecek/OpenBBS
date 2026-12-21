@@ -35,5 +35,8 @@ int16_t temperature_motor_x100();
 
 bool brake_is_activated();
 bool shift_sensor_is_activated();
+// only available when built with DISPLAY_RANGE_FIELD_SHIFT_DIAG
+uint8_t shift_sensor_diag_raw_low_percent();
+uint8_t shift_sensor_diag_activation_count();
 
 #endif

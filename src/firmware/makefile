@@ -1,5 +1,11 @@
 .PHONY: all clean
 
+ifeq '$(findstring ;,$(PATH))' ';'
+	UNAME := Windows
+else
+	UNAME := $(shell uname 2>/dev/null || echo Unknown)
+endif
+
 # Select target controller (normally done from cmd line):
 #TARGET_CONTROLLER = BBSHD
 #TARGET_CONTROLLER = BBS02
@@ -16,6 +22,10 @@ SUBDIRS =
 		
 CFLAGS = -Ddouble=float --std-c99 -D$(TARGET_CONTROLLER)
 	
+# Diagnostics build, shows shift sensor input statistics in display range field (BBS02/BBSHD)
+ifdef SHIFT_DIAG
+	CFLAGS += -DDISPLAY_RANGE_FIELD_DATA=3
+endif
 # Target Specific
 ifeq ($(TARGET_CONTROLLER), BBSHD)
 	CFLAGS += -mmcs51 --model-large --xram-size 3840	
@@ -65,10 +75,18 @@ endif
 	$(info Building bbs-fw for $(TARGET_CONTROLLER))
 
 hex:
+ifeq ($(UNAME), Windows)
 	@cmd /C tohex.bat
+else
+	@packihx bbs-fw.ihx > bbs-fw.hex
+endif
 	
 clean:
+ifeq ($(UNAME), Windows)
 	@cmd /C clean.bat
+else
+	@rm -f $(foreach d, . bbsx tsdz2, $(foreach e, hex ihx asm rel lk lst rst sym cdb map elf adb mem, $(d)/*.$(e)))
+endif
 	$(info Clean Finished)
 
 .PHONY = all hex clean precheck echo

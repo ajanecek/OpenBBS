@@ -34,6 +34,9 @@
 	#define HAS_SHIFT_SENSOR_SUPPORT			0
 #endif
 
+// Time the shift sensor signal must be stable before a change is accepted (1-25).
+// Filters out electrical noise on the sensor input (BBS02/BBSHD).
+#define SHIFT_SENSOR_DEBOUNCE_MS				10
 #if defined(BBS02)
 	#define MAX_CADENCE_RPM_X10					1500
 #elif defined(BBSHD)
@@ -156,6 +159,10 @@
 #define DISPLAY_RANGE_FIELD_ZERO				0
 #define DISPLAY_RANGE_FIELD_TEMPERATURE			1	// max temperature of controller / motor
 #define DISPLAY_RANGE_FIELD_POWER				2	// requested current x10 (lights off) / actual current x10 (lights on)
+// Diagnostics for shift sensor input (BBS02/BBSHD only), build with "make SHIFT_DIAG=1".
+// lights off: percent of last second the raw input pin was low (active), 0 expected when not shifting
+// lights on:  number of debounced shift sensor activations since power on (wraps at 256)
+#define DISPLAY_RANGE_FIELD_SHIFT_DIAG			3
 
 // uncomment and select option above
 // #define DISPLAY_RANGE_FIELD_DATA		DISPLAY_RANGE_FIELD_ZERO

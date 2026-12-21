@@ -30,6 +30,13 @@
 #define SPEED_SENSOR_MIN_PULSE_MS_X10	500
 #define SPEED_SENSOR_TIMEOUT_MS_X10		25000
 
+// Shift sensor input must hold a new level for this many timer0 periods (100us)
+// before the change is accepted, 8-bit counter in ISR so max 25ms.
+#define SHIFT_SENSOR_DEBOUNCE_PERIODS	(SHIFT_SENSOR_DEBOUNCE_MS * 10)
+#if SHIFT_SENSOR_DEBOUNCE_PERIODS > 255 || SHIFT_SENSOR_DEBOUNCE_PERIODS < 1
+#error SHIFT_SENSOR_DEBOUNCE_MS must be in range 1-25
+#endif
+
 
 // Some versions of the BBSHD motor (hall sensor board)
 // has a PTC thermistor instead of a NTC thermistor.
@@ -79,6 +86,17 @@ static volatile uint16_t speed_ticks_period_length; // pulse length counted in i
 static uint16_t speed_period_counter;
 static bool speed_prev_state;
 static uint8_t speed_ticks_per_rpm;
+
+static volatile bool shift_sensor_active;	// debounced state
+static uint8_t shift_debounce_counter;
+
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+#define SHIFT_DIAG_WINDOW_PERIODS		10000	// 1s
+static volatile uint16_t shift_diag_low_periods;	// raw low samples in last complete window
+static volatile uint8_t shift_diag_activations;
+static uint16_t shift_diag_window_counter;
+static uint16_t shift_diag_low_counter;
+#endif
 
 
 static float thermistor_ntc_calculate_temperature(float R, float invBeta)
@@ -141,6 +159,14 @@ void sensors_init()
 	speed_ticks_period_length = 0;
 	speed_prev_state = false;
 	speed_ticks_per_rpm = 1;
+	shift_sensor_active = false;
+	shift_debounce_counter = 0;
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+	shift_diag_low_periods = 0;
+	shift_diag_activations = 0;
+	shift_diag_window_counter = 0;
+	shift_diag_low_counter = 0;
+#endif
 
 	// pins do not have external interrupt, use timer0 to evaluate state frequently
 	SET_PIN_INPUT(PIN_PAS1);
@@ -148,6 +174,7 @@ void sensors_init()
 	SET_PIN_INPUT(PIN_SPEED_SENSOR);
 
 	SET_PIN_QUASI(PIN_BRAKE); // input pullup
+	SET_PIN_HIGH(PIN_SHIFT_SENSOR); // latch must be high for quasi pin to act as input with pullup
 	SET_PIN_QUASI(PIN_SHIFT_SENSOR); // input pullup
 
 	pas_prev1 = GET_PIN_STATE(PIN_PAS1);
@@ -350,10 +377,27 @@ bool brake_is_activated()
 
 bool shift_sensor_is_activated()
 {
-	return !GET_PIN_STATE(PIN_SHIFT_SENSOR);
+	// debounced in timer0 isr, single byte read is atomic
+	return shift_sensor_active;
 }
 
 
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+uint8_t shift_sensor_diag_raw_low_percent()
+{
+	uint16_t tmp;
+	ET0 = 0; // disable timer0 interrupts
+	tmp = shift_diag_low_periods;
+	ET0 = 1;
+
+	return (uint8_t)(tmp / (SHIFT_DIAG_WINDOW_PERIODS / 100));
+}
+
+uint8_t shift_sensor_diag_activation_count()
+{
+	return shift_diag_activations;
+}
+#endif
 #pragma save  
 #pragma nooverlay // See SDCC manual about function calls in ISR
 void sensors_timer0_isr() // runs every 100us, see timers.c
@@ -447,6 +491,45 @@ void sensors_timer0_isr() // runs every 100us, see timers.c
 		}
 
 		speed_prev_state = spd;
+	}
+
+	// Shift sensor, active low.
+	// The input is not filtered in hardware, switching noise from the
+	// motor would otherwise be seen as gear shifts and interrupt power.
+	{
+		bool shift = !GET_PIN_STATE(PIN_SHIFT_SENSOR);
+
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+		if (shift)
+		{
+			shift_diag_low_counter++;
+		}
+		if (++shift_diag_window_counter == SHIFT_DIAG_WINDOW_PERIODS)
+		{
+			shift_diag_low_periods = shift_diag_low_counter;
+			shift_diag_low_counter = 0;
+			shift_diag_window_counter = 0;
+		}
+#endif
+
+		if (shift != shift_sensor_active)
+		{
+			if (++shift_debounce_counter >= SHIFT_SENSOR_DEBOUNCE_PERIODS)
+			{
+				shift_sensor_active = shift;
+				shift_debounce_counter = 0;
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+				if (shift)
+				{
+					shift_diag_activations++;
+				}
+#endif
+			}
+		}
+		else
+		{
+			shift_debounce_counter = 0;
+		}
 	}
 	
 }
