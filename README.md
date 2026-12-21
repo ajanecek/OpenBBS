@@ -1,33 +1,80 @@
-# BBSHD/BBS02/TSDZ2 Open Source Firmware
+# OpenBBS
 
-![GitHub all releases](https://img.shields.io/github/downloads/danielnilsson9/bbs-fw/total?style=for-the-badge)
-![GitHub release (latest by date including pre-releases)](https://img.shields.io/github/v/release/danielnilsson9/bbs-fw?include_prereleases&style=for-the-badge)
-![GitHub](https://img.shields.io/github/license/danielnilsson9/bbs-fw?style=for-the-badge)
+Open source firmware and configuration tool for the Bafang BBS02 and BBSHD mid-drive motor controllers.
 
-This firmware is intended to replace the original Bafang firmware on the BBSHD/BBS02 motor controller. Almost all functionality of original firmware has been implemented and additional features have been added.
+OpenBBS is a fork of [bbs-fw](https://github.com/danielnilsson9/bbs-fw) by Daniel Nilsson. It started from the bbs-fw development branch after release 1.5.0 and focuses on making the firmware dependable on the BBS02. All of the original functionality is kept; credit for the design and nearly all of the code belongs to the bbs-fw project.
 
-This firmware is compatible with all displays that works with the original Bafang firmware. A custom configuration tool is provided since BafangConfigTool is not compatible due to a different set of supported parameters.
-
-The firmware is also compatible with the TongSheng TSDZ2 controller but requires a custom made cable in order to interface with Bafang compatible displays.
+OpenBBS is maintained by Alex Janecek and was developed with assistance from Claude (Anthropic).
 
 ⚠️ Warning: The firmware should NOT be flashed or configured while the eBike battery is charging!
 
-**Download**  
-https://github.com/danielnilsson9/bbshd-fw/releases
+## How OpenBBS differs from bbs-fw
 
-**Install**  
-https://github.com/danielnilsson9/bbs-fw/wiki/Flash-Firmware-(BBS02-&-BBSHD)
+OpenBBS has its own version numbering (starting at 1.0.0) and its own settings format. **OpenBBS firmware must be configured with OpenBBS Tool.** The bbs-fw config tool does not work with it, and OpenBBS Tool cannot write settings to bbs-fw firmware.
 
-**Configure**  
-https://github.com/danielnilsson9/bbshd-fw/wiki/Configuration-Tool
+OpenBBS Tool can still *read* settings from a controller running bbs-fw, so you can carry your configuration across:
 
+1. Connect OpenBBS Tool to the controller while it still runs bbs-fw, choose Flash > Read, then File > Save.
+2. Flash the OpenBBS firmware. This resets the controller to default settings.
+3. Connect again, choose File > Open, then Flash > Write. Power cycle the controller.
 
-If you find this project useful, consider sending a small [donation](https://www.paypal.com/donate/?business=LVAYFCMQYN8F4&no_recurring=0&item_name=BBSHD-FW&currency_code=USD) to fund further development.
+### Firmware changes
+
+* **Shift sensor input is filtered.** bbs-fw reads the pin unfiltered, so electrical noise is taken for gear shifts and power cuts in and out. This was seen on a BBS02B controller with upgraded MOSFETs. The filter time is a setting (1-25 ms, default 10 ms).
+* **Brake input is filtered** (2 ms).
+* **Throttle signal is averaged** over a few samples instead of using single readings.
+* **Speed is read correctly with several magnets.** The minimum time between speed pulses now scales with the configured number of signals per wheel rotation. With a fixed 50 ms the speed was read too low at speed with more than one magnet.
+* **Settings are checked by the firmware.** A configuration with values that would make the firmware misbehave is refused: max current above the controller limit, zero current ramp, low voltage cutoff at or above max battery voltage, throttle end above 4500 mV or less than 500 mV above throttle start, and similar.
+* **Commands to the motor control MCU are resent** if they are not acknowledged.
+* **Speed sensor error (21h) is shown on the display** when the motor has been powered for 15 seconds without a speed signal. Power is not cut.
+* **A race in the serial transmit code is fixed**, which could send bytes out of order.
+* **Drivetrain pretension** (from the bbs-fw development branch) has a configurable current (1-10% of max current, bbs-fw uses a fixed 1%), is not applied on disabled assist levels such as level 0, releases with some hysteresis below the cutoff speed, and no longer counts as pedaling for the global throttle speed limit.
+* **Diagnostics without the event log.** Building with `SHIFT_DIAG=1` shows shift sensor input statistics in the display's range field, for setups where the display and programming cable share a port.
+* The firmware builds on macOS as well as Linux and Windows.
+
+### Configuration tool changes
+
+* The current limit follows the connected controller. Opening a configuration file no longer lifts the limit, and the controller type is saved in configuration files.
+* The temperature sensor list only offers sensors the controller has. On a BBS02, selecting only the motor sensor used to turn off thermal protection.
+* Validation matches the firmware's checks, including the throttle voltage range and battery voltages.
+* Communication errors show a message instead of closing the tool.
+* Reset Configuration and Reset Voltage Calibration ask for confirmation.
+* After writing, the tool reminds you to power cycle the controller. Several settings are only applied at startup.
+
+## Building
+
+**Firmware** needs [SDCC](https://sdcc.sourceforge.net/) and make:
+
+```
+cd src/firmware
+make all TARGET_CONTROLLER=BBS02
+```
+
+`TARGET_CONTROLLER` is one of `BBS02`, `BBSHD` or `TSDZ2`. The result is `bbs-fw.hex`. Flashing is done the same way as for bbs-fw, see the [bbs-fw wiki](https://github.com/danielnilsson9/bbs-fw/wiki/Flash-Firmware-(BBS02-&-BBSHD)).
+
+**OpenBBS Tool** is a Windows application and needs the .NET SDK. It can be built on Windows, or on macOS and Linux with:
+
+```
+dotnet publish src/tool/bbs-fw-tool.csproj -c Release -p:EnableWindowsTargeting=true
+```
+
+Running it requires the .NET 6 Desktop Runtime on Windows.
+
+## Credits and license
+
+OpenBBS is released under the GPL License, Version 3, the same license as bbs-fw. See [LICENSE](LICENSE).
+
+* bbs-fw, Copyright (C) Daniel Nilsson. If you find this work useful, consider supporting the original project with a [donation](https://www.paypal.com/donate/?business=LVAYFCMQYN8F4&no_recurring=0&item_name=BBSHD-FW&currency_code=USD) to its author.
+* OpenBBS modifications, Copyright (C) Alex Janecek, 2026, developed with assistance from Claude (Anthropic).
+
+Please report problems with OpenBBS to this project, not to bbs-fw.
 
 ## Known Issues
-* ⚠️ Unstable on BBS02 controllers!
+* ⚠️ bbs-fw lists itself as unstable on BBS02 controllers. OpenBBS fixes the causes found so far (see above) but has only been run on two BBS02B controllers. Treat it as experimental.
+* Not tested on BBSHD or TSDZ2 by the OpenBBS author. Those targets build, but the changes have not been run on that hardware.
 
-## Highlights
+## Features inherited from bbs-fw
+
 * ✅ A bit more power without hardware modifications! (max 33A). 
 * ✅ No upper voltage limit in software, can by default run up to 63V (maximum rating of components).
 * ✅ Support lower voltage cutoff for use with e.g. 36V battery.
@@ -77,4 +124,4 @@ Some shops sell kits with their own controller.
 
 ## Legal
 * Installing this firmware will void your warranty.
-* I cannot be held responsible for any injuries caused by the use of this firmware, use at your own risk.
+* The authors cannot be held responsible for any damage or injuries caused by the use of this firmware, use at your own risk.
