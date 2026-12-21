@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -23,6 +24,7 @@
 #include "lights.h"
 #include "uart.h"
 #include "util.h"
+#include "fwconfig.h"
 
 #define APP_PROCESS_INTERVAL_MS		5
 
@@ -53,6 +55,9 @@ void main(void)
 	sensors_init();
 
 	speed_sensor_set_signals_per_rpm(g_config.speed_sensor_signals);
+#if HAS_SHIFT_SENSOR_SUPPORT
+	shift_sensor_set_debounce_ms(g_config.shift_sensor_debounce_ms);
+#endif
 	pas_set_stop_delay((uint16_t)g_config.pas_stop_delay_x100s * 10);
 
 	battery_init();

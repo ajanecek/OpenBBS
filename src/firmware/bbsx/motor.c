@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -34,6 +35,9 @@
 #define OPCODE_READ_VOLTAGE		0x42
 
 #define READ_TIMEOUT			100
+
+// Number of times a set target current/speed request is resent if not acknowledged.
+#define MOTOR_SET_RETRY_COUNT	3
 
 #if defined(BBSHD)
 	#define ADC_STEPS_PER_AMP_X10		69
@@ -79,6 +83,8 @@ static uint8_t last_sent_opcode;
 static uint32_t last_request_write_ms;
 static uint32_t last_status_read_ms;
 static uint8_t next_status_read_opcode;
+static uint8_t set_current_retries;
+static uint8_t set_speed_retries;
 
 
 static uint8_t compute_checksum(uint8_t* msg, uint8_t len);
@@ -125,6 +131,8 @@ void motor_init(uint16_t max_current_mA, uint8_t lvc_V, int16_t adc_calib_volt_s
 	last_request_write_ms = 0;
 	last_status_read_ms = 0;
 	next_status_read_opcode = OPCODE_READ_STATUS;
+	set_current_retries = 0;
+	set_speed_retries = 0;
 
 	uart_motor_open(4800);
 
@@ -631,10 +639,19 @@ static void process_com_state_machine()
 		if (try_read_response(OPCODE_TARGET_CURRENT, &data))
 		{
 			eventlog_write_data(EVT_DATA_TARGET_CURRENT, data);
+			set_current_retries = 0;
 		}
 		else
 		{
 			eventlog_write(EVT_ERROR_CHANGE_TARGET_CURRENT);
+
+			// Not acknowledged, motor control MCU may still be running with
+			// previous target, resend a limited number of times.
+			if (set_current_retries < MOTOR_SET_RETRY_COUNT)
+			{
+				++set_current_retries;
+				target_current_changed = true;
+			}
 		}
 
 		com_state = COM_STATE_IDLE;
@@ -644,10 +661,17 @@ static void process_com_state_machine()
 		if (try_read_response(OPCODE_TARGET_SPEED, &data))
 		{
 			eventlog_write_data(EVT_DATA_TARGET_SPEED, (uint8_t)((data * 100) / SPEED_STEPS));
+			set_speed_retries = 0;
 		}
 		else
 		{
 			eventlog_write(EVT_ERROR_CHANGE_TARGET_SPEED);
+
+			if (set_speed_retries < MOTOR_SET_RETRY_COUNT)
+			{
+				++set_speed_retries;
+				target_speed_changed = true;
+			}
 		}
 
 		com_state = COM_STATE_IDLE;

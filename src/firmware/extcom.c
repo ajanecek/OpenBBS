@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -349,7 +350,7 @@ static int16_t process_read_fw_version()
 		write_uart_and_increment_checksum(VERSION_MINOR, &checksum);
 		write_uart_and_increment_checksum(VERSION_PATCH, &checksum);
 		write_uart_and_increment_checksum(CONFIG_VERSION, &checksum);
-		write_uart_and_increment_checksum(CTRL_TYPE, &checksum);
+		write_uart_and_increment_checksum(CTRL_TYPE | FW_VARIANT_OPENBBS, &checksum);
 		uart_write(checksum);
 	}
 	else
@@ -467,7 +468,8 @@ static int16_t process_write_config()
 	if (compute_checksum(msgbuf, (uint8_t)(4 + sizeof(config_t))) == msgbuf[4 + sizeof(config_t)])
 	{
 		bool result = false;
-		if (version == CONFIG_VERSION && length == sizeof(config_t))
+		// config with invalid values is rejected, reported as failed write to config tool
+		if (version == CONFIG_VERSION && length == sizeof(config_t) && cfgstore_validate_config((const config_t*)(msgbuf + 4)))
 		{
 			memcpy(&g_config, msgbuf + 4, sizeof(config_t));
 			result = cfgstore_save_config();
@@ -675,6 +677,21 @@ static int16_t process_bafang_display_read_range()
 		// F_miles = 2.9C + 50.5
 
 		value = ((290u * value) + 5050u) / 100u;
+	}
+#elif DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+	if (app_get_lights())
+	{
+		value = shift_sensor_diag_activation_count();
+	}
+	else
+	{
+		value = shift_sensor_diag_raw_low_percent();
+	}
+
+	if (g_config.use_freedom_units)
+	{
+		// compensate for km -> miles conversion the display will do
+		value = (value * 161u) / 100u;
 	}
 #elif DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_POWER
 	if (app_get_lights())

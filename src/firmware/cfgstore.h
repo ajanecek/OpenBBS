@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -54,7 +55,7 @@
 #define LIGHTS_MODE_ALWAYS_ON			2
 #define LIGHTS_MODE_BRAKE_LIGHT			3
 
-#define CONFIG_VERSION					5
+#define CONFIG_VERSION					7
 #define PSTATE_VERSION					1
 
 
@@ -92,6 +93,7 @@ typedef struct
 	uint8_t lights_mode;
 	uint8_t use_pretension;
 	uint8_t pretension_speed_cutoff_kph;
+	uint8_t pretension_current_percent;
 
 	// speed sensor
 	uint8_t wheel_size_inch_x10_u16l;
@@ -117,6 +119,7 @@ typedef struct
 	uint8_t shift_interrupt_duration_ms_u16l;
 	uint8_t shift_interrupt_duration_ms_u16h;
 	uint8_t shift_interrupt_current_threshold_percent;
+	uint8_t shift_sensor_debounce_ms;
 
 	// misc
 	uint8_t walk_mode_data_display;
@@ -138,6 +141,7 @@ extern config_t g_config;
 extern pstate_t g_pstate;
 
 void cfgstore_init();
+bool cfgstore_validate_config(const config_t* cfg);
 
 bool cfgstore_reset_config();
 bool cfgstore_save_config();

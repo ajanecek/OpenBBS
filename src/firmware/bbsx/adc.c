@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -15,6 +16,8 @@ static uint8_t next_channel;
 static uint8_t no_adc_reading_counter;
 
 static uint8_t throttle_value;
+static uint16_t throttle_filter_x4;
+static uint8_t throttle_filter_ready;
 static uint16_t temperature_contr_value;
 static uint16_t temperature_motor_value;
 
@@ -51,6 +54,8 @@ void adc_init()
 
 	no_adc_reading_counter = 0;
 	throttle_value = 0;
+	throttle_filter_x4 = 0;
+	throttle_filter_ready = 0;
 	temperature_contr_value = 0;
 	temperature_motor_value = 0;
 	next_channel = GET_PIN_NUM(PIN_THROTTLE);
@@ -81,7 +86,17 @@ void adc_process()
 		{
 		case GET_PIN_NUM(PIN_THROTTLE):
 		{
-			throttle_value = ADC_RES;
+			// Low pass filter throttle signal, single samples are noisy.
+			if (!throttle_filter_ready)
+			{
+				throttle_filter_x4 = (uint16_t)ADC_RES << 2;
+				throttle_filter_ready = 1;
+			}
+			else
+			{
+				throttle_filter_x4 = throttle_filter_x4 - (throttle_filter_x4 >> 2) + ADC_RES;
+			}
+			throttle_value = (uint8_t)(throttle_filter_x4 >> 2);
 			next_channel = GET_PIN_NUM(PIN_TEMPERATURE_CONTR);
 			break;
 		}
@@ -112,6 +127,8 @@ void adc_process()
 		ADC_CONTR = (uint8_t)(1 << 7);
 		no_adc_reading_counter = 0;
 		throttle_value = 0;
+		throttle_filter_x4 = 0;
+		throttle_filter_ready = 0;
 		temperature_motor_value = 0;
 		temperature_contr_value = 0;
 		next_channel = GET_PIN_NUM(PIN_THROTTLE);

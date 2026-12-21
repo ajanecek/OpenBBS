@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -43,6 +44,7 @@
 #define EVT_ERROR_WATCHDOG_TRIGGERED		77
 #define EVT_ERROR_EXTCOM_CHEKSUM			78
 #define EVT_ERROR_EXTCOM_DISCARD			79
+#define EVT_ERROR_CONFIG_INVALID			80
 
 
 #define EVT_DATA_TARGET_CURRENT				128

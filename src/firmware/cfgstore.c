@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -11,6 +12,7 @@
 #include "eventlog.h"
 #include "uart.h"
 #include "fwconfig.h"
+#include "util.h"
 
 #include <string.h>
 
@@ -55,10 +57,73 @@ static bool read_pstate();
 static bool write_pstate();
 static void load_default_pstate();
 
+bool cfgstore_validate_config(const config_t* cfg)
+{
+	// Reject values which would make the firmware malfunction (division by zero,
+	// arithmetic overflow, out of bounds access) or exceed controller limits.
+	// Limits here must not be stricter than those enforced by the config tool.
+
+	uint16_t max_battery_x100v = EXPAND_U16(cfg->max_battery_x100v_u16h, cfg->max_battery_x100v_u16l);
+	uint16_t wheel_size_inch_x10 = EXPAND_U16(cfg->wheel_size_inch_x10_u16h, cfg->wheel_size_inch_x10_u16l);
+	uint16_t throttle_start_mv = EXPAND_U16(cfg->throttle_start_voltage_mv_u16h, cfg->throttle_start_voltage_mv_u16l);
+	uint16_t throttle_end_mv = EXPAND_U16(cfg->throttle_end_voltage_mv_u16h, cfg->throttle_end_voltage_mv_u16l);
+
+	if (cfg->max_current_amps < 1 || cfg->max_current_amps > MAX_CURRENT_LIMIT_AMPS)
+	{
+		return false;
+	}
+
+	if (cfg->current_ramp_amps_s < 1)
+	{
+		return false;
+	}
+
+	if (cfg->low_cut_off_v < 1 || max_battery_x100v > 10100 || max_battery_x100v <= cfg->low_cut_off_v * 100u)
+	{
+		return false;
+	}
+
+	if (wheel_size_inch_x10 < 100 || wheel_size_inch_x10 > 409)
+	{
+		return false;
+	}
+
+	if (cfg->speed_sensor_signals < 1)
+	{
+		return false;
+	}
+
+	if (throttle_end_mv > THROTTLE_END_VOLTAGE_LIMIT_MV || throttle_start_mv >= throttle_end_mv ||
+		(throttle_end_mv - throttle_start_mv) < THROTTLE_MIN_RANGE_MV)
+	{
+		return false;
+	}
+
+	if (cfg->shift_sensor_debounce_ms < 1 || cfg->shift_sensor_debounce_ms > 25)
+	{
+		return false;
+	}
+
+	if (cfg->pretension_current_percent < 1 || cfg->pretension_current_percent > PRETENSION_CURRENT_LIMIT_PERCENT)
+	{
+		return false;
+	}
+	if (cfg->assist_startup_level > 9)
+	{
+		return false;
+	}
+
+	return true;
+}
 void cfgstore_init()
 {
 	if (!read_config())
 	{
+		cfgstore_reset_config();
+	}
+	else if (!cfgstore_validate_config(&g_config))
+	{
+		eventlog_write(EVT_ERROR_CONFIG_INVALID);
 		cfgstore_reset_config();
 	}
 
@@ -164,6 +229,7 @@ static void load_default_config()
 	g_config.use_push_walk = 1;
 	g_config.use_pretension = 0;
 	g_config.pretension_speed_cutoff_kph = 16;
+	g_config.pretension_current_percent = PRETENSION_CURRENT_PERCENT;
 	g_config.use_temperature_sensor = TEMPERATURE_SENSOR_CONTR | TEMPERATURE_SENSOR_MOTOR;
 
 	g_config.lights_mode = LIGHTS_MODE_DEFAULT;
@@ -190,6 +256,7 @@ static void load_default_config()
 	g_config.shift_interrupt_duration_ms_u16l = (uint8_t)600;
 	g_config.shift_interrupt_duration_ms_u16h = (uint8_t)(600 >> 8);
 	g_config.shift_interrupt_current_threshold_percent = 10;
+	g_config.shift_sensor_debounce_ms = SHIFT_SENSOR_DEBOUNCE_MS;
 
 	g_config.walk_mode_data_display = WALK_MODE_DATA_SPEED;
 

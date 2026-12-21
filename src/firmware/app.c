@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -56,8 +57,12 @@ static uint16_t ramp_up_current_interval_ms;
 static uint32_t power_blocked_until_ms;
 
 static uint16_t pretension_cutoff_speed_rpm_x10;
+static uint16_t pretension_release_speed_rpm_x10;
+static bool pretension_active;
+static uint32_t pretension_blocked_until_ms;
 
-static bool lights_state = false;
+static bool lights_state;
+static bool speed_sensor_error;
 
 void apply_pas_cadence(uint8_t* target_current, uint8_t throttle_percent);
 #if HAS_TORQUE_SENSOR
@@ -76,6 +81,7 @@ void apply_current_ramp_up(uint8_t* target_current, bool enable);
 void apply_current_ramp_down(uint8_t* target_current, bool enable);
 
 bool check_power_block();
+void update_speed_sensor_error(uint8_t target_current);
 void block_power_for(uint16_t ms);
 
 void reload_assist_params();
@@ -108,9 +114,19 @@ void app_init()
 	ramp_up_current_interval_ms = (g_config.max_current_amps * 10u) / g_config.current_ramp_amps_s;
 	power_blocked_until_ms = 0;
 
+	// NOTE: Do not rely on initializers for file scope variables, the compiler's startup
+	// code can not initialize variables located above the first 256 bytes of internal
+	// extended ram on this MCU. Everything must be initialized explicitly.
+	lights_state = false;
+	speed_sensor_error = false;
+
 	speed_limit_ramp_interval_rpm_x10 = convert_wheel_speed_kph_to_rpm(SPEED_LIMIT_RAMP_DOWN_INTERVAL_KPH) * 10;
 
 	pretension_cutoff_speed_rpm_x10 = convert_wheel_speed_kph_to_rpm(g_config.pretension_speed_cutoff_kph) * 10;
+	// hysteresis, pretension is released when speed has dropped 1/8 below cutoff speed
+	pretension_release_speed_rpm_x10 = pretension_cutoff_speed_rpm_x10 - (pretension_cutoff_speed_rpm_x10 >> 3);
+	pretension_active = false;
+	pretension_blocked_until_ms = 0;
 
 	cruise_paused = true;
 	operation_mode = OPERATION_MODE_DEFAULT;
@@ -144,13 +160,15 @@ void app_process()
 	}
 	else
 	{
-		apply_pretension(&target_current);
 		apply_pas_cadence(&target_current, throttle_percent);
 #if HAS_TORQUE_SENSOR
 		apply_pas_torque(&target_current);
 #endif // HAS_TORQUE_SENSOR
 
 		pas_engaged = target_current > 0;
+
+		// applied after pas_engaged is evaluated, pretension is not pedal assist
+		apply_pretension(&target_current);
 
 		apply_cruise(&target_current, throttle_percent);
 
@@ -180,6 +198,7 @@ void app_process()
 	apply_current_ramp_up(&target_current, is_limiting || !throttle_override);
 	apply_current_ramp_down(&target_current, !is_braking && !shift_limiting);
 
+	update_speed_sensor_error(target_current);
 	motor_set_target_speed(target_cadence);
 	motor_set_target_current(target_current);
 
@@ -338,6 +357,10 @@ uint8_t app_get_status_code()
 	//     return STATUS_ERROR_LVC;
 	// }
 
+	if (speed_sensor_error)
+	{
+		return STATUS_ERROR_SPEED_SENSOR;
+	}
 	if (brake_is_activated())
 	{
 		return STATUS_BRAKING;
@@ -360,13 +383,52 @@ uint8_t app_get_temperature()
 
 void apply_pretension(uint8_t* target_current)
 {
+	// Drivetrain pretension keeps the motor running at a low current while coasting
+	// above the configured speed. The motor spins up until it has taken up the slack
+	// in the drivetrain, power is then applied without delay or clunk when pedaling
+	// or throttle is resumed.
+	//
+	// Never applied on disabled assist levels (e.g. level 0), brake overrides as usual.
+
+	if (!g_config.use_speed_sensor || !g_config.use_pretension || assist_level_data.level.flags == 0)
+	{
+		pretension_active = false;
+		return;
+	}
+
+	// Brake cancels pretension, it is not applied again until a short while after the
+	// brake is released and only if speed is then still above cutoff speed.
+	if (brake_is_activated())
+	{
+		pretension_active = false;
+		pretension_blocked_until_ms = system_ms() + PRETENSION_BRAKE_RELEASE_DELAY_MS;
+		return;
+	}
+
+	if (pretension_blocked_until_ms != 0)
+	{
+		if (system_ms() < pretension_blocked_until_ms)
+		{
+			return;
+		}
+
+		pretension_blocked_until_ms = 0;
+	}
 	uint16_t current_speed_rpm_x10 = speed_sensor_get_rpm_x10();
 
-	if (g_config.use_speed_sensor && g_config.use_pretension && current_speed_rpm_x10 > pretension_cutoff_speed_rpm_x10)
+	if (current_speed_rpm_x10 > pretension_cutoff_speed_rpm_x10)
 	{
-		*target_current = 1;
+		pretension_active = true;
 	}
-	return;
+	else if (current_speed_rpm_x10 < pretension_release_speed_rpm_x10)
+	{
+		pretension_active = false;
+	}
+
+	if (pretension_active && *target_current < g_config.pretension_current_percent)
+	{
+		*target_current = g_config.pretension_current_percent;
+	}
 }
 
 void apply_pas_cadence(uint8_t* target_current, uint8_t throttle_percent)
@@ -913,6 +975,33 @@ void apply_current_ramp_down(uint8_t* target_current, bool enable)
 }
 
 
+void update_speed_sensor_error(uint8_t target_current)
+{
+#if SPEED_SENSOR_ERROR_TIMEOUT_MS > 0
+	static uint32_t powered_since_ms = 0;
+
+	if (!g_config.use_speed_sensor || speed_sensor_is_moving())
+	{
+		speed_sensor_error = false;
+		powered_since_ms = 0;
+	}
+	else if (target_current < SPEED_SENSOR_ERROR_MIN_CURRENT_PERCENT)
+	{
+		// error is kept until a signal is seen, but time is only counted while motor is powered
+		powered_since_ms = 0;
+	}
+	else if (powered_since_ms == 0)
+	{
+		powered_since_ms = system_ms();
+	}
+	else if ((system_ms() - powered_since_ms) > SPEED_SENSOR_ERROR_TIMEOUT_MS)
+	{
+		speed_sensor_error = true;
+	}
+#else
+	(void)target_current;
+#endif
+}
 bool check_power_block()
 {
 	if (power_blocked_until_ms != 0)
@@ -948,6 +1037,12 @@ void reload_assist_params()
 			assist_level_data.keep_current_target_percent = (uint8_t)((uint16_t)g_config.pas_keep_current_percent * assist_level_data.level.target_current_percent / 100);
 			assist_level_data.keep_current_ramp_start_rpm_x10 = g_config.pas_keep_current_cadence_rpm * 10;
 			assist_level_data.keep_current_ramp_end_rpm_x10 = (uint16_t)(((uint32_t)assist_level_data.level.max_cadence_percent * MAX_CADENCE_RPM_X10) / 100);
+
+			if (assist_level_data.keep_current_ramp_end_rpm_x10 <= assist_level_data.keep_current_ramp_start_rpm_x10)
+			{
+				// avoid division by zero in keep current ramp
+				assist_level_data.keep_current_ramp_end_rpm_x10 = assist_level_data.keep_current_ramp_start_rpm_x10 + 1;
+			}
 		}
 
 		// pause cruise if swiching level

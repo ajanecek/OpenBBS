@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -45,7 +46,7 @@
 #define STATUS_ERROR_BATTERY_TEMP_SENSOR	0x13 // n/a
 #define STATUS_ERROR_MOTOR_TEMP_SENSOR		0x14 // not implemented
 #define STATUS_ERROR_CONTROLLER_TEMP_SENSOR 0x15 // not implemented
-#define STATUS_ERROR_SPEED_SENSOR			0x21 // not implemented
+#define STATUS_ERROR_SPEED_SENSOR			0x21
 #define STATUS_ERROR_BMS_COMMUNICATION		0x22 // n/a
 #define STATUS_ERROR_HEAD_LIGHT				0x23 // not implemented
 #define STATUS_ERROR_HEAD_LIGHT_SENSOR		0x24 // not implemented

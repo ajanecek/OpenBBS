@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -34,6 +35,44 @@
 	#define HAS_SHIFT_SENSOR_SUPPORT			0
 #endif
 
+// Default motor current (% of max current) applied by drivetrain pretension, configurable in config tool.
+#define PRETENSION_CURRENT_PERCENT				3
+// Upper limit for configured pretension current, config with a higher value is rejected.
+// Pretension powers the motor without pedal or throttle input, keep it low.
+// Must match limit in config tool.
+#define PRETENSION_CURRENT_LIMIT_PERCENT		10
+// Time after brake is released until drivetrain pretension may be applied again.
+#define PRETENSION_BRAKE_RELEASE_DELAY_MS		500
+// Default time the shift sensor signal must be stable before a change is accepted (1-25),
+// configurable in config tool.
+// Filters out electrical noise on the sensor input (BBS02/BBSHD).
+#define SHIFT_SENSOR_DEBOUNCE_MS				10
+
+// Time the brake signal must be stable before a change is accepted (1-25).
+#define BRAKE_SENSOR_DEBOUNCE_MS				2
+
+// Speed sensor error (21h) is shown on display when the motor has been powered
+// for this long without any signal from the speed sensor. Set to 0 to disable.
+#ifndef SPEED_SENSOR_ERROR_TIMEOUT_MS
+#define SPEED_SENSOR_ERROR_TIMEOUT_MS			15000
+#endif
+// Minimum target current (%) for the motor to be considered powered above.
+#define SPEED_SENSOR_ERROR_MIN_CURRENT_PERCENT	15
+
+// Upper limit for configured max current, config with a higher value is rejected.
+// Must match limits in config tool.
+#if defined(BBSHD)
+	#define MAX_CURRENT_LIMIT_AMPS				33
+#elif defined(BBS02)
+	#define MAX_CURRENT_LIMIT_AMPS				30
+#else
+	#define MAX_CURRENT_LIMIT_AMPS				20
+#endif
+
+// Upper limit for configured throttle end voltage, readings above this is a throttle fault.
+#define THROTTLE_END_VOLTAGE_LIMIT_MV			4500
+// Minimum difference between configured throttle start and end voltage.
+#define THROTTLE_MIN_RANGE_MV					500
 #if defined(BBS02)
 	#define MAX_CADENCE_RPM_X10					1500
 #elif defined(BBSHD)
@@ -156,6 +195,10 @@
 #define DISPLAY_RANGE_FIELD_ZERO				0
 #define DISPLAY_RANGE_FIELD_TEMPERATURE			1	// max temperature of controller / motor
 #define DISPLAY_RANGE_FIELD_POWER				2	// requested current x10 (lights off) / actual current x10 (lights on)
+// Diagnostics for shift sensor input (BBS02/BBSHD only), build with "make SHIFT_DIAG=1".
+// lights off: percent of last second the raw input pin was low (active), 0 expected when not shifting
+// lights on:  number of debounced shift sensor activations since power on (wraps at 256)
+#define DISPLAY_RANGE_FIELD_SHIFT_DIAG			3
 
 // uncomment and select option above
 // #define DISPLAY_RANGE_FIELD_DATA		DISPLAY_RANGE_FIELD_ZERO

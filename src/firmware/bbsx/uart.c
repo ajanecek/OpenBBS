@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -149,13 +150,17 @@ uint8_t uart_motor_read()
 
 void uart_write(uint8_t byte)
 {
+	// Serial interrupt is disabled while checking state, otherwise the transmitter
+	// could go idle between check and enqueue leaving the byte stuck in buffer.
+	ES = 0;
 	if (!tx1_sending)
 	{
 		tx1_sending = 1;
 		SBUF = byte;
-
+		ES = 1;
 		return;
 	}
+	ES = 1;
 
 	uint8_t i = (tx1_head + 1) & TX1_BUFFER_MASK;
 
@@ -170,20 +175,35 @@ void uart_write(uint8_t byte)
 		}
 	}
 
-	tx1_buf[tx1_head] = byte;
-	tx1_head = i;
+	ES = 0;
+	if (!tx1_sending)
+	{
+		// transmitter went idle (buffer is empty), send directly
+		tx1_sending = 1;
+		SBUF = byte;
+	}
+	else
+	{
+		tx1_buf[tx1_head] = byte;
+		tx1_head = i;
+	}
+	ES = 1;
 
 }
 
 void uart_motor_write(uint8_t byte)
 {
+	// Serial interrupt is disabled while checking state, otherwise the transmitter
+	// could go idle between check and enqueue leaving the byte stuck in buffer.
+	IE2 &= ~(1 << 0);
 	if (!tx2_sending)
 	{
 		tx2_sending = 1;
 		S2BUF = byte;
-
+		IE2 |= (1 << 0);
 		return;
 	}
+	IE2 |= (1 << 0);
 
 	uint8_t i = (tx2_head + 1) & TX2_BUFFER_MASK;
 
@@ -198,8 +218,19 @@ void uart_motor_write(uint8_t byte)
 		}
 	}
 
-	tx2_buf[tx2_head] = byte;
-	tx2_head = i;
+	IE2 &= ~(1 << 0);
+	if (!tx2_sending)
+	{
+		// transmitter went idle (buffer is empty), send directly
+		tx2_sending = 1;
+		S2BUF = byte;
+	}
+	else
+	{
+		tx2_buf[tx2_head] = byte;
+		tx2_head = i;
+	}
+	IE2 |= (1 << 0);
 }
 
 void uart_flush()

@@ -2,6 +2,7 @@
  * bbs-fw
  *
  * Copyright (C) Daniel Nilsson, 2022.
+ * Modifications for OpenBBS Copyright (C) Alex Janecek, 2026.
  *
  * Released under the GPL License, Version 3
  */
@@ -28,7 +29,16 @@
 #define PAS_SENSOR_MIN_PULSE_MS_X10		50	// 500rpm limit
 
 #define SPEED_SENSOR_MIN_PULSE_MS_X10	500
+// Lower limit for the above when scaled by number of signals per revolution.
+#define SPEED_SENSOR_MIN_PULSE_LIMIT_MS_X10	30
 #define SPEED_SENSOR_TIMEOUT_MS_X10		25000
+
+// Shift sensor and brake inputs must hold a new level for a number of timer0 periods (100us)
+// before the change is accepted, 8-bit counter in ISR so max 25ms.
+#define SENSOR_DEBOUNCE_MAX_MS			25
+#if SHIFT_SENSOR_DEBOUNCE_MS > SENSOR_DEBOUNCE_MAX_MS || SHIFT_SENSOR_DEBOUNCE_MS < 1 || BRAKE_SENSOR_DEBOUNCE_MS > SENSOR_DEBOUNCE_MAX_MS || BRAKE_SENSOR_DEBOUNCE_MS < 1
+#error SHIFT_SENSOR_DEBOUNCE_MS and BRAKE_SENSOR_DEBOUNCE_MS must be in range 1-25
+#endif
 
 
 // Some versions of the BBSHD motor (hall sensor board)
@@ -79,6 +89,23 @@ static volatile uint16_t speed_ticks_period_length; // pulse length counted in i
 static uint16_t speed_period_counter;
 static bool speed_prev_state;
 static uint8_t speed_ticks_per_rpm;
+
+static volatile bool shift_sensor_active;	// debounced state
+static uint8_t shift_debounce_counter;
+static uint8_t shift_debounce_periods;
+
+static volatile bool brake_active;	// debounced state
+static uint8_t brake_debounce_counter;
+
+static uint16_t speed_min_pulse_periods;
+
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+#define SHIFT_DIAG_WINDOW_PERIODS		10000	// 1s
+static volatile uint16_t shift_diag_low_periods;	// raw low samples in last complete window
+static volatile uint8_t shift_diag_activations;
+static uint16_t shift_diag_window_counter;
+static uint16_t shift_diag_low_counter;
+#endif
 
 
 static float thermistor_ntc_calculate_temperature(float R, float invBeta)
@@ -141,17 +168,31 @@ void sensors_init()
 	speed_ticks_period_length = 0;
 	speed_prev_state = false;
 	speed_ticks_per_rpm = 1;
+	shift_sensor_active = false;
+	shift_debounce_counter = 0;
+	shift_debounce_periods = SHIFT_SENSOR_DEBOUNCE_MS * 10;
+	brake_debounce_counter = 0;
+	speed_min_pulse_periods = SPEED_SENSOR_MIN_PULSE_MS_X10;
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+	shift_diag_low_periods = 0;
+	shift_diag_activations = 0;
+	shift_diag_window_counter = 0;
+	shift_diag_low_counter = 0;
+#endif
 
 	// pins do not have external interrupt, use timer0 to evaluate state frequently
 	SET_PIN_INPUT(PIN_PAS1);
 	SET_PIN_INPUT(PIN_PAS2);
 	SET_PIN_INPUT(PIN_SPEED_SENSOR);
 
+	SET_PIN_HIGH(PIN_BRAKE); // latch must be high for quasi pin to act as input with pullup
 	SET_PIN_QUASI(PIN_BRAKE); // input pullup
+	SET_PIN_HIGH(PIN_SHIFT_SENSOR); // latch must be high for quasi pin to act as input with pullup
 	SET_PIN_QUASI(PIN_SHIFT_SENSOR); // input pullup
 
 	pas_prev1 = GET_PIN_STATE(PIN_PAS1);
 	pas_prev2 = GET_PIN_STATE(PIN_PAS2);
+	brake_active = !GET_PIN_STATE(PIN_BRAKE);
 
 	timer0_init_sensors();
 }
@@ -220,7 +261,25 @@ bool pas_is_pedaling_backwards()
 
 void speed_sensor_set_signals_per_rpm(uint8_t num_signals)
 {
+	uint16_t min_pulse;
+
+	if (num_signals == 0)
+	{
+		num_signals = 1;
+	}
+
+	// Scale minimum pulse period with number of signals per wheel revolution,
+	// a fixed period would reject valid pulses at speed when multiple magnets are used.
+	min_pulse = SPEED_SENSOR_MIN_PULSE_MS_X10 / num_signals;
+	if (min_pulse < SPEED_SENSOR_MIN_PULSE_LIMIT_MS_X10)
+	{
+		min_pulse = SPEED_SENSOR_MIN_PULSE_LIMIT_MS_X10;
+	}
+
+	ET0 = 0; // disable timer0 interrupts
 	speed_ticks_per_rpm = num_signals;
+	speed_min_pulse_periods = min_pulse;
+	ET0 = 1;
 }
 
 bool speed_sensor_is_moving()
@@ -235,14 +294,24 @@ bool speed_sensor_is_moving()
 
 uint16_t speed_sensor_get_rpm_x10()
 {
-	uint16_t tmp;
+	uint16_t period;
+	uint16_t elapsed;
 	ET0 = 0; // disable timer0 interrupts
-	tmp = speed_ticks_period_length;
+	period = speed_ticks_period_length;
+	elapsed = speed_period_counter;
 	ET0 = 1;
 
-	if (tmp > 0)
+	if (period > 0)
 	{
-		return 6000000ul / tmp / speed_ticks_per_rpm;
+		// When the next signal is overdue the wheel is slowing down, speed can then be
+		// no higher than what the time since last signal corresponds to. Without this the
+		// last measured speed would be reported until timeout when coming to a quick stop.
+		if (elapsed > period)
+		{
+			period = elapsed;
+		}
+
+		return 6000000ul / period / speed_ticks_per_rpm;
 	}
 
 	return 0;
@@ -345,15 +414,47 @@ int16_t temperature_motor_x100()
 
 bool brake_is_activated()
 {
-	return !GET_PIN_STATE(PIN_BRAKE);
+	// debounced in timer0 isr, single byte read is atomic
+	return brake_active;
 }
 
+void shift_sensor_set_debounce_ms(uint8_t ms)
+{
+	if (ms < 1)
+	{
+		ms = 1;
+	}
+	else if (ms > SENSOR_DEBOUNCE_MAX_MS)
+	{
+		ms = SENSOR_DEBOUNCE_MAX_MS;
+	}
+
+	// single byte write is atomic
+	shift_debounce_periods = ms * 10;
+}
 bool shift_sensor_is_activated()
 {
-	return !GET_PIN_STATE(PIN_SHIFT_SENSOR);
+	// debounced in timer0 isr, single byte read is atomic
+	return shift_sensor_active;
 }
 
 
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+uint8_t shift_sensor_diag_raw_low_percent()
+{
+	uint16_t tmp;
+	ET0 = 0; // disable timer0 interrupts
+	tmp = shift_diag_low_periods;
+	ET0 = 1;
+
+	return (uint8_t)(tmp / (SHIFT_DIAG_WINDOW_PERIODS / 100));
+}
+
+uint8_t shift_sensor_diag_activation_count()
+{
+	return shift_diag_activations;
+}
+#endif
 #pragma save  
 #pragma nooverlay // See SDCC manual about function calls in ISR
 void sensors_timer0_isr() // runs every 100us, see timers.c
@@ -419,7 +520,7 @@ void sensors_timer0_isr() // runs every 100us, see timers.c
 	{
 		bool spd = GET_PIN_STATE(PIN_SPEED_SENSOR);
 
-		if (spd && !speed_prev_state && speed_period_counter > SPEED_SENSOR_MIN_PULSE_MS_X10)
+		if (spd && !speed_prev_state && speed_period_counter > speed_min_pulse_periods)
 		{
 			if (speed_period_counter <= SPEED_SENSOR_TIMEOUT_MS_X10)
 			{
@@ -447,6 +548,62 @@ void sensors_timer0_isr() // runs every 100us, see timers.c
 		}
 
 		speed_prev_state = spd;
+	}
+
+	// Brake, active low.
+	{
+		bool brake = !GET_PIN_STATE(PIN_BRAKE);
+
+		if (brake != brake_active)
+		{
+			if (++brake_debounce_counter >= (BRAKE_SENSOR_DEBOUNCE_MS * 10))
+			{
+				brake_active = brake;
+				brake_debounce_counter = 0;
+			}
+		}
+		else
+		{
+			brake_debounce_counter = 0;
+		}
+	}
+	// Shift sensor, active low.
+	// The input is not filtered in hardware, switching noise from the
+	// motor would otherwise be seen as gear shifts and interrupt power.
+	{
+		bool shift = !GET_PIN_STATE(PIN_SHIFT_SENSOR);
+
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+		if (shift)
+		{
+			shift_diag_low_counter++;
+		}
+		if (++shift_diag_window_counter == SHIFT_DIAG_WINDOW_PERIODS)
+		{
+			shift_diag_low_periods = shift_diag_low_counter;
+			shift_diag_low_counter = 0;
+			shift_diag_window_counter = 0;
+		}
+#endif
+
+		if (shift != shift_sensor_active)
+		{
+			if (++shift_debounce_counter >= shift_debounce_periods)
+			{
+				shift_sensor_active = shift;
+				shift_debounce_counter = 0;
+#if DISPLAY_RANGE_FIELD_DATA == DISPLAY_RANGE_FIELD_SHIFT_DIAG
+				if (shift)
+				{
+					shift_diag_activations++;
+				}
+#endif
+			}
+		}
+		else
+		{
+			shift_debounce_counter = 0;
+		}
 	}
 	
 }
