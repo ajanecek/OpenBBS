@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.OpenBBS" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

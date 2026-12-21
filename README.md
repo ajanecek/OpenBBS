@@ -23,6 +23,7 @@ OpenBBS is developed and tested by one person on his own bikes. Treat it as expe
 | BBSHD | **Not tested.** The firmware builds and a firmware file is provided, but none of the OpenBBS changes have been run on a BBSHD |
 | TSDZ2 | Not tested, no firmware file provided. Builds from source |
 | Display | Tested with the Bafang SW102T |
+| Android app | Tested on an Amazon Fire tablet, Fire OS 7 (Android 9) |
 
 ## How OpenBBS differs from bbs-fw
 
@@ -77,6 +78,13 @@ dotnet publish src/tool/bbs-fw-tool.csproj -c Release -p:EnableWindowsTargeting=
 ```
 
 Running it requires the .NET 6 Desktop Runtime on Windows.
+
+**OpenBBS Tool for Android** is in `src/android` and needs the Android SDK and JDK 17 or 21. Open the folder in Android Studio, or build with:
+
+```
+cd src/android
+./gradlew assembleDebug
+```
 
 ## Credits and license
 

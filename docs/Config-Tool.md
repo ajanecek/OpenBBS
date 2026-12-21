@@ -22,6 +22,21 @@ The tool shows the controller type and firmware, for example "OpenBBS 1.1.1".
 
 The display and the programming cable use the same connector, so the event log can only be used with the display unplugged.
 
+## Android
+
+OpenBBS Tool is also available as an Android app, for tablets and phones with a USB port that supports USB host mode (OTG). It has the same screens and settings as the Windows program, and settings files can be exchanged between the two.
+
+You need a USB OTG adapter to plug the programming cable into the device. To find out whether a device supports the cable before installing, try a serial terminal app such as Serial USB Terminal, if it lists the cable the device will work.
+
+1. Download the `.apk` file from the [releases](../../releases) and open it on the device. Android asks you to allow installing apps from that source.
+2. Power off the controller, unplug the display and connect the programming cable in its place.
+3. Plug the cable into the device. Allow the app to use the USB adapter when asked.
+4. Press **Connect**, then power on the controller.
+
+**Read** and **Write** are in the top bar. Open, Save As, Reset and units are in the menu at the top right.
+
+Tested on an Amazon Fire tablet with Fire OS 7 (Android 9). Android 7 or later is required.
+
 ## Settings
 
 Most settings are the same as in bbs-fw and are described in the [bbs-fw configuration guide](https://github.com/danielnilsson9/bbs-fw/wiki/Configuration-Tool). The differences in OpenBBS:

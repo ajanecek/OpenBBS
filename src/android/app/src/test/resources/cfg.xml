@@ -1,0 +1,58 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<BBSFW xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="https://github.com/danielnilsson9/bbs-fw">
+  <MaxCurrentAmps>25</MaxCurrentAmps>
+  <CurrentRampAmpsSecond>11</CurrentRampAmpsSecond>
+  <MaxBatteryVolts>54.6</MaxBatteryVolts>
+  <LowCutoffVolts>42</LowCutoffVolts>
+  <MaxSpeedKph>99</MaxSpeedKph>
+  <UseSpeedSensor>true</UseSpeedSensor>
+  <UseShiftSensor>true</UseShiftSensor>
+  <UsePushWalk>false</UsePushWalk>
+  <UsePretension>true</UsePretension>
+  <PretensionSpeedCutoffKph>17</PretensionSpeedCutoffKph>
+  <PretensionCurrentPercent>4</PretensionCurrentPercent>
+  <UseTemperatureSensor>Controller</UseTemperatureSensor>
+  <LightsMode>AlwaysOn</LightsMode>
+  <WheelSizeInch>27.5</WheelSizeInch>
+  <NumWheelSensorSignals>6</NumWheelSensorSignals>
+  <PasStartDelayPulses>5</PasStartDelayPulses>
+  <PasStopDelayMilliseconds>200</PasStopDelayMilliseconds>
+  <PasKeepCurrentPercent>60</PasKeepCurrentPercent>
+  <PasKeepCurrentCadenceRpm>41</PasKeepCurrentCadenceRpm>
+  <ThrottleStartMillivolts>1000</ThrottleStartMillivolts>
+  <ThrottleEndMillivolts>3600</ThrottleEndMillivolts>
+  <ThrottleStartPercent>2</ThrottleStartPercent>
+  <ThrottleGlobalSpeedLimit>Enabled</ThrottleGlobalSpeedLimit>
+  <ThrottleGlobalSpeedLimitPercent>77</ThrottleGlobalSpeedLimitPercent>
+  <ShiftInterruptDuration>600</ShiftInterruptDuration>
+  <ShiftInterruptCurrentThresholdPercent>12</ShiftInterruptCurrentThresholdPercent>
+  <ShiftSensorDebounceMilliseconds>14</ShiftSensorDebounceMilliseconds>
+  <WalkModeDataDisplay>BatteryPercent</WalkModeDataDisplay>
+  <AssistModeSelection>Lights</AssistModeSelection>
+  <AssistStartupLevel>4</AssistStartupLevel>
+  <StandardAssistLevels>
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="10" MaxThrottlePercent="20" MaxCadencePercent="30" MaxSpeedPercent="40" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="11" MaxThrottlePercent="21" MaxCadencePercent="31" MaxSpeedPercent="41" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="12" MaxThrottlePercent="22" MaxCadencePercent="32" MaxSpeedPercent="42" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="13" MaxThrottlePercent="23" MaxCadencePercent="33" MaxSpeedPercent="43" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="14" MaxThrottlePercent="24" MaxCadencePercent="34" MaxSpeedPercent="44" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="15" MaxThrottlePercent="25" MaxCadencePercent="35" MaxSpeedPercent="45" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="16" MaxThrottlePercent="26" MaxCadencePercent="36" MaxSpeedPercent="46" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="17" MaxThrottlePercent="27" MaxCadencePercent="37" MaxSpeedPercent="47" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="18" MaxThrottlePercent="28" MaxCadencePercent="38" MaxSpeedPercent="48" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Pas Throttle" MaxCurrentPercent="19" MaxThrottlePercent="29" MaxCadencePercent="39" MaxSpeedPercent="49" TorqueAmplificationFactor="0" />
+  </StandardAssistLevels>
+  <SportAssistLevels>
+    <AssistLevel Type="Throttle" MaxCurrentPercent="50" MaxThrottlePercent="60" MaxCadencePercent="70" MaxSpeedPercent="80" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Throttle" MaxCurrentPercent="51" MaxThrottlePercent="61" MaxCadencePercent="71" MaxSpeedPercent="81" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Throttle" MaxCurrentPercent="52" MaxThrottlePercent="62" MaxCadencePercent="72" MaxSpeedPercent="82" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Throttle" MaxCurrentPercent="53" MaxThrottlePercent="63" MaxCadencePercent="73" MaxSpeedPercent="83" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Throttle" MaxCurrentPercent="54" MaxThrottlePercent="64" MaxCadencePercent="74" MaxSpeedPercent="84" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Throttle" MaxCurrentPercent="55" MaxThrottlePercent="65" MaxCadencePercent="75" MaxSpeedPercent="85" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Throttle" MaxCurrentPercent="56" MaxThrottlePercent="66" MaxCadencePercent="76" MaxSpeedPercent="86" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Throttle" MaxCurrentPercent="57" MaxThrottlePercent="67" MaxCadencePercent="77" MaxSpeedPercent="87" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Throttle" MaxCurrentPercent="58" MaxThrottlePercent="68" MaxCadencePercent="78" MaxSpeedPercent="88" TorqueAmplificationFactor="0" />
+    <AssistLevel Type="Throttle" MaxCurrentPercent="59" MaxThrottlePercent="69" MaxCadencePercent="79" MaxSpeedPercent="89" TorqueAmplificationFactor="0" />
+  </SportAssistLevels>
+  <Controller>BBS02</Controller>
+</BBSFW>
