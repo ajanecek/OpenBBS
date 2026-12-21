@@ -57,6 +57,14 @@ namespace BBSFW.Model
 		private volatile bool _isConnecting = false;
 		private volatile bool _isConnected = false;
 		private Controller _controllerType = Controller.Unknown;
+		private bool _isOpenBbs = false;
+		private const byte OpenBbsVariantFlag = 0x80;
+
+		// True if connected controller runs OpenBBS firmware, false if it runs upstream bbs-fw.
+		public bool IsOpenBbs
+		{
+			get { return _isOpenBbs; }
+		}
 
 		private DateTime _lastRecv = DateTime.Now;
 		private List<byte> _rxBuffer = new List<byte>();
@@ -126,6 +134,7 @@ namespace BBSFW.Model
 		public async Task<bool> Connect(ComPort port, TimeSpan timeout)
 		{
 			_controllerType = Controller.Unknown;
+			_isOpenBbs = false;
 			_isConnected = false;
 			_isConnecting = true;
 			_port = new SerialPort(port.Name, 1200);
@@ -318,7 +327,10 @@ namespace BBSFW.Model
 			int minor = _rxBuffer[3];
 			int patch = _rxBuffer[4];
 
-			if (major > 1 || minor > 0)
+			// Controller model field was added in bbs-fw version 1.1, the first bbs-fw release (1.0, config version 1)
+			// did not have it. OpenBBS always sends it but restarted version numbering at 1.0, tell them
+			// apart on config version which is present in both layouts.
+			if (major > 1 || minor > 0 || _rxBuffer[5] >= Configuration.OpenBbsMinVersion)
 			{
 				// Controller model field added in firmware version 1.1
 				// Keep backwards compatibility
@@ -338,9 +350,11 @@ namespace BBSFW.Model
 				{
 					_isConnecting = false;
 					_isConnected = true;
-					_controllerType = (size == MessageSizeV1 ? Controller.BBSHD : (Controller)_rxBuffer[6]);
+					byte type = (size == MessageSizeV1 ? (byte)Controller.BBSHD : _rxBuffer[6]);
+					_isOpenBbs = (type & OpenBbsVariantFlag) != 0;
+					_controllerType = (Controller)(type & ~OpenBbsVariantFlag);
 
-					Connected?.Invoke(ControllerType, String.Format("{0}.{1}.{2}", major, minor, patch), ConfigVersion); ;
+					Connected?.Invoke(ControllerType, String.Format("{0} {1}.{2}.{3}", _isOpenBbs ? "OpenBBS" : "bbs-fw", major, minor, patch), ConfigVersion);
 
 					SendEventLogEnableRequest(true);
 				}
@@ -411,6 +425,12 @@ namespace BBSFW.Model
 					case 5:
 						cfg.ParseFromBufferV5(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
 						break;
+					case 6:
+						cfg.ParseFromBufferV6(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
+						break;
+					case 7:
+						cfg.ParseFromBufferV7(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
+						break;
 				}
 
 				_readConfigCq.Complete(cfg);
@@ -469,6 +489,11 @@ namespace BBSFW.Model
 				return Keep;
 			}
 
+			if (ComputeChecksum(_rxBuffer, MessageSize - 1) != _rxBuffer[MessageSize - 1])
+			{
+				return Discard;
+			}
+
 			_writeConfigCq.Complete(_rxBuffer[2] != 0);
 
 			return MessageSize;
@@ -481,6 +506,11 @@ namespace BBSFW.Model
 			if (_rxBuffer.Count < MessageSize)
 			{
 				return Keep;
+			}
+
+			if (ComputeChecksum(_rxBuffer, MessageSize - 1) != _rxBuffer[MessageSize - 1])
+			{
+				return Discard;
 			}
 
 			_writeResetConfigCq.Complete(_rxBuffer[2] != 0);
@@ -535,7 +565,8 @@ namespace BBSFW.Model
 
 				if (ComputeChecksum(_rxBuffer, MessageSize - 1) == _rxBuffer[MessageSize - 1])
 				{
-					int data = _rxBuffer[2] << 8 | _rxBuffer[3];
+					// data is a signed 16 bit value in firmware
+					int data = (short)(_rxBuffer[2] << 8 | _rxBuffer[3]);
 					EventLog?.Invoke(new EventLogEntry(_rxBuffer[1], data));
 
 					return MessageSize;

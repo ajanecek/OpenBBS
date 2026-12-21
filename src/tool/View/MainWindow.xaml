@@ -7,7 +7,7 @@
 		xmlns:vm="clr-namespace:BBSFW.ViewModel"
 		xmlns:vw="clr-namespace:BBSFW.View"
         mc:Ignorable="d"
-        Title="BBS-FW Tool" Height="640" Width="860"
+        Title="OpenBBS Tool" Height="640" Width="860"
 		Background="#FFE8E8E8">
 
 	<Window.DataContext>

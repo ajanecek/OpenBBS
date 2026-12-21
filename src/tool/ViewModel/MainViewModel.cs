@@ -3,6 +3,7 @@ using BBSFW.ViewModel.Base;
 using Microsoft.Win32;
 using System;
 using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 
@@ -80,6 +81,14 @@ namespace BBSFW.ViewModel
 
 
 			ConnectionVm.EventLogReceived += EventLogVm.AddEvent;
+			ConnectionVm.PropertyChanged += (s, e) =>
+			{
+				// ConfigVersion is the last property set when a connection is established
+				if (e.PropertyName == nameof(ConnectionViewModel.ConfigVersion) && ConnectionVm.IsConnected)
+				{
+					Application.Current?.Dispatcher.BeginInvoke(new Action(() => ConfigVm.SetTarget(ConnectionVm.Controller)));
+				}
+			};
 		}
 
 
@@ -152,7 +161,34 @@ namespace BBSFW.ViewModel
 			}
 		}
 
+		// Serial port errors (adapter unplugged, port closed) must not crash the application.
+		private bool _busy = false;
+		private async Task RunGuarded(Func<Task> action)
+		{
+			if (_busy)
+			{
+				return;
+			}
+
+			_busy = true;
+			try
+			{
+				await action();
+			}
+			catch (Exception e)
+			{
+				MessageBox.Show("Communication with controller failed, check connection and reconnect.\n\n" + e.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+			}
+			finally
+			{
+				_busy = false;
+			}
+		}
 		private async void OnReadFlash()
+		{
+			await RunGuarded(OnReadFlashAsync);
+		}
+		private async Task OnReadFlashAsync()
 		{
 			if (!ConnectionVm.IsConnected)
 			{
@@ -168,6 +204,7 @@ namespace BBSFW.ViewModel
 			if (!res.Timeout && res.Result != null)
 			{
 				ConfigVm.UpdateFrom(res.Result);
+				ConfigVm.SetTarget(ConnectionVm.Controller);
 			}
 			else
 			{
@@ -177,11 +214,17 @@ namespace BBSFW.ViewModel
 
 		private async void OnWriteFlash()
 		{
+			await RunGuarded(OnWriteFlashAsync);
+		}
+		private async Task OnWriteFlashAsync()
+		{
 			if (!ConnectionVm.IsConnected)
 			{
 				return;
 			}
 
+			// Limits depend on controller type, always validate against the connected controller.
+			ConfigVm.SetTarget(ConnectionVm.Controller);
 			if (!ValidateConfig())
 			{
 				return;
@@ -197,11 +240,11 @@ namespace BBSFW.ViewModel
 			{
 				if (res.Result)
 				{
-					MessageBox.Show("Configuration Written!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+					MessageBox.Show("Configuration written.\n\nPower cycle the controller (turn the display off and on, or disconnect the battery) before riding, several settings are only applied at startup.", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
 				}
 				else
 				{
-					MessageBox.Show("Failed to write configuration to flash, try again.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+					MessageBox.Show("Controller rejected the configuration or failed to store it. Check that all values are within limits and try again.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
 				}
 			}
 			else
@@ -212,17 +255,26 @@ namespace BBSFW.ViewModel
 
 		private async void OnResetFlash()
 		{
+			await RunGuarded(OnResetFlashAsync);
+		}
+		private async Task OnResetFlashAsync()
+		{
 			if (!ConnectionVm.IsConnected)
 			{
 				return;
 			}
 
+			if (MessageBox.Show("This will erase the configuration stored in the controller and replace it with default values.\n\nContinue?",
+				"Reset Configuration", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+			{
+				return;
+			}
 			var res = await ConnectionVm.GetConnection().ResetConfiguration(TimeSpan.FromSeconds(5));
 			if (!res.Timeout)
 			{
 				if (res.Result)
 				{
-					OnReadFlash();
+					await OnReadFlashAsync();
 				}
 				else
 				{
@@ -239,7 +291,7 @@ namespace BBSFW.ViewModel
 		private void OnShowAbout()
 		{
 			var version = Assembly.GetExecutingAssembly().GetName().Version;
-			MessageBox.Show($"Version: {version.Major}.{version.Minor}.{version.Build}\nAuthor: Daniel Nilsson", "BBS-FW Tool", MessageBoxButton.OK, MessageBoxImage.Information);
+			MessageBox.Show($"OpenBBS Tool {version.Major}.{version.Minor}.{version.Build}\n\nOpenBBS by Alex Janecek, developed with assistance from Claude (Anthropic).\n\nBased on bbs-fw by Daniel Nilsson\nhttps://github.com/danielnilsson9/bbs-fw\n\nReleased under the GPL License, Version 3.", "About OpenBBS Tool", MessageBoxButton.OK, MessageBoxImage.Information);
 		}
 
 		private void OnExit()
@@ -249,9 +301,16 @@ namespace BBSFW.ViewModel
 
 		private bool VerifyConfigVersionForRead()
 		{
-			if (ConnectionVm.ConfigVersion < Configuration.MinVersion || ConnectionVm.ConfigVersion > Configuration.MaxVersion)
+			bool openBbs = ConnectionVm.GetConnection().IsOpenBbs;
+			int version = ConnectionVm.ConfigVersion;
+
+			// Config versions below OpenBbsMinVersion are shared with upstream bbs-fw and can be read from either.
+			bool supported = version >= Configuration.MinVersion && version <= Configuration.MaxVersion &&
+				(openBbs || version < Configuration.OpenBbsMinVersion);
+
+			if (!supported)
 			{
-				MessageBox.Show("Unsupported firmware config version. Please use BBS-FW Config Tool for firmware version " + ConnectionVm.FirmwareVersion + " to read configuration from flash.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+				MessageBox.Show("The configuration format of firmware " + ConnectionVm.FirmwareVersion + " is not supported by this version of OpenBBS Tool, configuration can not be read from flash.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
 				return false;
 			}
 
@@ -260,9 +319,9 @@ namespace BBSFW.ViewModel
 
 		private bool VerifyConfigVersionForWrite()
 		{
-			if (ConnectionVm.ConfigVersion != Configuration.CurrentVersion)
+			if (!ConnectionVm.GetConnection().IsOpenBbs || ConnectionVm.ConfigVersion != Configuration.CurrentVersion)
 			{
-				MessageBox.Show("Unsupported firmware config version. Please use BBS-FW Config Tool for firmware version " + ConnectionVm.FirmwareVersion + " in order to write configuration to flash, or upgrade firmware to latest version.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+				MessageBox.Show("Configuration can only be written to a controller running the OpenBBS firmware version matching this tool. Connected controller runs " + ConnectionVm.FirmwareVersion + ".\n\nConfiguration can still be read from it and saved to file, flash OpenBBS firmware and then write the configuration.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
 				return false;
 			}
 

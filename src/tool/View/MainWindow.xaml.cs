@@ -23,6 +23,13 @@ namespace BBSFW
 		public MainWindow()
 		{
 			InitializeComponent();
+
+			// Last line of defense, show error instead of terminating with unsaved changes.
+			Application.Current.DispatcherUnhandledException += (s, e) =>
+			{
+				MessageBox.Show("Unexpected error:\n\n" + e.Exception.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+				e.Handled = true;
+			};
 		}
 	}
 }

@@ -123,7 +123,7 @@
 						<Style TargetType="{x:Type TextBox}">
 							<Setter Property="IsEnabled" Value="True" />
 							<Style.Triggers>
-								<DataTrigger Binding="{Binding ConfigVm.ThrottleGlobalSpeedLimitOpt.Value}" Value="Disabled">
+								<DataTrigger Binding="{Binding ConfigVm.ThrottleGlobalSpeedLimit.Value}" Value="Disabled">
 									<Setter Property="IsEnabled" Value="False" />
 								</DataTrigger>
 							</Style.Triggers>
@@ -199,6 +199,7 @@
 					<RowDefinition Height="Auto" />
 					<RowDefinition Height="Auto" />
 					<RowDefinition Height="Auto" />
+					<RowDefinition Height="Auto" />
 				</Grid.RowDefinitions>
 
 				<TextBlock Grid.Row="0" Text="Features" FontSize="18" FontWeight="Bold" />
@@ -245,7 +246,7 @@
 				<TextBlock Grid.Column="0" Grid.Row="6" Margin="0 8 0 0" Text="Pretension Chain:">
 					<TextBlock.ToolTip>
 						<TextBlock Width="300" TextWrapping="Wrap">
-							Apply 1% of Max Current when above a threshold road speed to pre-tension the drivetrain.
+							Apply a low motor current (Pretension Current) while coasting above a threshold road speed to pre-tension the drivetrain.
 							This makes it nicer for more aggressive PAS / throttle settings since freewheel pawls
 							will not get smacked if there is play in the drivetrain system.
 						</TextBlock>
@@ -274,6 +275,18 @@
 				</TextBlock.ToolTip>
 				</TextBlock>
 				<TextBox Grid.Column="2" Grid.Row="7" Margin="0 10 0 0" Width="60" HorizontalAlignment="Right" Text="{Binding ConfigVm.PretensionSpeedCutoffMph, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding ConfigVm.UseImperialUnits, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding ConfigVm.UseSpeedSensor}" />
+
+				<TextBlock Grid.Column="0" Grid.Row="8" Margin="0 10 0 0" Text="Pretension Current (%):">
+					<TextBlock.ToolTip>
+						<TextBlock Width="300" TextWrapping="Wrap">
+							Motor current applied by pretension, in percent of Max Current (1-10).
+							Too low and the motor will not take up the slack in the drivetrain, too high and the
+							bike is noticeably pushed forward while coasting. Start low and increase in small steps.
+							Not applied on disabled assist levels, braking always cuts it.
+						</TextBlock>
+					</TextBlock.ToolTip>
+				</TextBlock>
+				<TextBox Grid.Column="2" Grid.Row="8" Margin="0 10 0 0" Width="60" HorizontalAlignment="Right" Text="{Binding ConfigVm.PretensionCurrentPercent, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding ConfigVm.UseSpeedSensor}" />
 
 			</Grid>
 
@@ -313,6 +326,7 @@
 					<RowDefinition Height="Auto" />
 					<RowDefinition Height="Auto" />
 					<RowDefinition Height="Auto" />
+					<RowDefinition Height="Auto" />
 				</Grid.RowDefinitions>
 				
 				<TextBlock Grid.Row="0" Text="Shift Sensor" FontSize="18" FontWeight="Bold" />
@@ -343,6 +357,19 @@
 				<TextBox Grid.Column="2" Grid.Row="2" Margin="0 8 0 0" Width="60" HorizontalAlignment="Right"
 					 IsEnabled="{Binding ConfigVm.IsShiftSensorSupported}"
 					 Text="{Binding ConfigVm.ShiftInterruptCurrentThresholdPercent, UpdateSourceTrigger=PropertyChanged}" />
+
+				<TextBlock Grid.Column="0" Grid.Row="3" Margin="0 8 0 0" Text="Shift Sensor Filter Time (ms):">
+					<TextBlock.ToolTip>
+						<TextBlock Width="300" TextWrapping="Wrap">
+						Time the shift sensor signal must be active before it is accepted as a gear shift (1-25 ms).
+						Filters out electrical noise on the sensor input which would otherwise cause false power interrupts.
+						Increase if power cuts in and out with the shift sensor enabled.
+						</TextBlock>
+					</TextBlock.ToolTip>
+				</TextBlock>
+				<TextBox Grid.Column="2" Grid.Row="3" Margin="0 8 0 0" Width="60" HorizontalAlignment="Right"
+					 IsEnabled="{Binding ConfigVm.IsShiftSensorSupported}"
+					 Text="{Binding ConfigVm.ShiftSensorDebounceMilliseconds, UpdateSourceTrigger=PropertyChanged}" />
 
 			</Grid>
 			

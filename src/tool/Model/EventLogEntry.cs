@@ -36,6 +36,7 @@ namespace BBSFW.Model
 		private const int EVT_ERROR_WATCHDOG_TRIGGERED =		77;
 		private const int EVT_ERROR_EXTCOM_CHECKSUM =			78;
 		private const int EVT_ERROR_EXTCOM_DISCARD =			79;
+		private const int EVT_ERROR_CONFIG_INVALID =			80;
 
 		private const int EVT_DATA_TARGET_CURRENT =				128;
 		private const int EVT_DATA_TARGET_SPEED =				129;
@@ -151,6 +152,8 @@ namespace BBSFW.Model
 					return "Message received with invalid checksum.";
 				case EVT_ERROR_EXTCOM_DISCARD:
 					return "Invalid message received on serial port, discarded.";
+				case EVT_ERROR_CONFIG_INVALID:
+					return "Stored configuration contains invalid values, configuration reset to defaults.";
 
 				case EVT_DATA_TARGET_CURRENT:
 					return $"Motor target current changed to {_data}%.";

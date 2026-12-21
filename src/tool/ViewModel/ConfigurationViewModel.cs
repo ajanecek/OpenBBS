@@ -16,11 +16,29 @@ namespace BBSFW.ViewModel
 				195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345, 360
 			};
 
-		public static List<Configuration.TemperatureSensor> TemperatureSensorOptions
+		public List<Configuration.TemperatureSensor> TemperatureSensorOptions
 		{
 			get
 			{
-				return Enum.GetValues<Configuration.TemperatureSensor>().ToList();
+				var options = new List<Configuration.TemperatureSensor>() { Configuration.TemperatureSensor.Disabled };
+
+				bool contr = _config.IsFeatureSupported(Configuration.Feature.ControllerTemperatureSensor);
+				bool motor = _config.IsFeatureSupported(Configuration.Feature.MotorTemperatureSensor);
+
+				if (contr)
+				{
+					options.Add(Configuration.TemperatureSensor.Controller);
+				}
+				if (motor)
+				{
+					options.Add(Configuration.TemperatureSensor.Motor);
+				}
+				if (contr && motor)
+				{
+					options.Add(Configuration.TemperatureSensor.All);
+				}
+
+				return options;
 			}
 		}
 
@@ -283,6 +301,18 @@ namespace BBSFW.ViewModel
 			}
 		}
 
+		public uint PretensionCurrentPercent
+		{
+			get { return _config.PretensionCurrentPercent; }
+			set
+			{
+				if (_config.PretensionCurrentPercent != value)
+				{
+					_config.PretensionCurrentPercent = value;
+					OnPropertyChanged(nameof(PretensionCurrentPercent));
+				}
+			}
+		}
 		public uint PretensionSpeedCutoffMph
 		{
 			get { return KphToMph(_config.PretensionSpeedCutoffKph); }
@@ -500,6 +530,19 @@ namespace BBSFW.ViewModel
 			}
 		}
 
+		public uint ShiftSensorDebounceMilliseconds
+		{
+			get { return _config.ShiftSensorDebounceMilliseconds; }
+			set
+			{
+				if (_config.ShiftSensorDebounceMilliseconds != value)
+				{
+					_config.ShiftSensorDebounceMilliseconds = value;
+					OnPropertyChanged(nameof(ShiftSensorDebounceMilliseconds));
+				}
+			}
+		}
+
 		public ValueItemViewModel<Configuration.WalkModeData> WalkModeDataDisplay
 		{
 			get
@@ -610,6 +653,11 @@ namespace BBSFW.ViewModel
 			TriggerPropertyChanges();
 		}
 
+		public void SetTarget(BbsfwConnection.Controller target)
+		{
+			_config.SetTarget(target);
+			TriggerPropertyChanges();
+		}
 		public Configuration GetConfig()
 		{
 			return _config;

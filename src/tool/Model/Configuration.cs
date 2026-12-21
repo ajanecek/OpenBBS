@@ -11,15 +11,29 @@ namespace BBSFW.Model
 	[XmlRoot("BBSFW", Namespace ="https://github.com/danielnilsson9/bbs-fw")]
 	public class Configuration
 	{
-		public const int CurrentVersion = 5;
+		public const int CurrentVersion = 7;
 		public const int MinVersion = 1;
 		public const int MaxVersion = CurrentVersion;
+
+		// First config version defined by OpenBBS. Versions below are shared with upstream bbs-fw
+		// and can be read from controllers running it, e.g. to migrate settings.
+		public const int OpenBbsMinVersion = 6;
 
 		public const int ByteSizeV1 = 120;
 		public const int ByteSizeV2 = 124;
 		public const int ByteSizeV3 = 149;
 		public const int ByteSizeV4 = 152;
 		public const int ByteSizeV5 = 154;
+		public const int ByteSizeV6 = 155;
+		public const int ByteSizeV7 = 156;
+
+		public const uint DefaultShiftSensorDebounceMilliseconds = 10;
+		public const uint DefaultPretensionCurrentPercent = 3;
+		public const uint PretensionCurrentLimitPercent = 10;
+
+		// Must match limits in firmware (fwconfig.h), configuration outside limits is rejected by firmware.
+		public const uint ThrottleEndLimitMillivolts = 4500;
+		public const uint ThrottleMinRangeMillivolts = 500;
 
 		public enum Feature
 		{
@@ -43,6 +57,10 @@ namespace BBSFW.Model
 					return ByteSizeV4;
 				case 5:
 					return ByteSizeV5;
+				case 6:
+					return ByteSizeV6;
+				case 7:
+					return ByteSizeV7;
 			}
 
 			return 0;
@@ -135,6 +153,14 @@ namespace BBSFW.Model
 		[XmlIgnore]
 		public BbsfwConnection.Controller Target { get; private set; }
 
+		// Controller type the configuration was created for, stored in configuration files.
+		[XmlElement("Controller")]
+		public BbsfwConnection.Controller TargetController
+		{
+			get { return Target; }
+			set { Target = value; }
+		}
+
 		public uint MaxCurrentLimitAmps
 		{
 			get
@@ -170,6 +196,7 @@ namespace BBSFW.Model
 		public bool UsePushWalk;
 		public bool UsePretension;
 		public uint PretensionSpeedCutoffKph;
+		public uint PretensionCurrentPercent;
 		public TemperatureSensor UseTemperatureSensor;
 
 		// lights
@@ -195,6 +222,7 @@ namespace BBSFW.Model
 		// shift interrupt options
 		public uint ShiftInterruptDuration;
 		public uint ShiftInterruptCurrentThresholdPercent;
+		public uint ShiftSensorDebounceMilliseconds;
 
 		// misc
 		public WalkModeData WalkModeDataDisplay;
@@ -245,6 +273,8 @@ namespace BBSFW.Model
 
 			ShiftInterruptDuration = 0;
 			ShiftInterruptCurrentThresholdPercent = 0;
+			ShiftSensorDebounceMilliseconds = DefaultShiftSensorDebounceMilliseconds;
+			PretensionCurrentPercent = DefaultPretensionCurrentPercent;
 
 			WalkModeDataDisplay = WalkModeData.Speed;
 
@@ -658,6 +688,155 @@ namespace BBSFW.Model
 			return true;
 		}
 
+		public bool ParseFromBufferV6(byte[] buffer)
+		{
+			if (buffer.Length != ByteSizeV6)
+			{
+				return false;
+			}
+
+			using (var s = new MemoryStream(buffer))
+			{
+				var br = new BinaryReader(s);
+
+				UseFreedomUnits = br.ReadBoolean();
+
+				MaxCurrentAmps = br.ReadByte();
+				CurrentRampAmpsSecond = br.ReadByte();
+				MaxBatteryVolts = br.ReadUInt16() / 100f;
+				LowCutoffVolts = br.ReadByte();
+				MaxSpeedKph = br.ReadByte();
+
+				UseSpeedSensor = br.ReadBoolean();
+				UseShiftSensor = br.ReadBoolean();
+				UsePushWalk = br.ReadBoolean();
+				UseTemperatureSensor = (TemperatureSensor)br.ReadByte();
+				LightsMode = (LightsModeOptions)br.ReadByte();
+				UsePretension = br.ReadBoolean();
+				PretensionSpeedCutoffKph = br.ReadByte();
+
+				WheelSizeInch = br.ReadUInt16() / 10f;
+				NumWheelSensorSignals = br.ReadByte();
+
+				PasStartDelayPulses = br.ReadByte();
+				PasStopDelayMilliseconds = br.ReadByte() * 10u;
+				PasKeepCurrentPercent = br.ReadByte();
+				PasKeepCurrentCadenceRpm = br.ReadByte();
+
+				ThrottleStartMillivolts = br.ReadUInt16();
+				ThrottleEndMillivolts = br.ReadUInt16();
+				ThrottleStartPercent = br.ReadByte();
+				ThrottleGlobalSpeedLimit = (ThrottleGlobalSpeedLimitOptions)br.ReadByte();
+				ThrottleGlobalSpeedLimitPercent = br.ReadByte();
+
+				ShiftInterruptDuration = br.ReadUInt16();
+				ShiftInterruptCurrentThresholdPercent = br.ReadByte();
+				ShiftSensorDebounceMilliseconds = br.ReadByte();
+
+				WalkModeDataDisplay = (WalkModeData)br.ReadByte();
+
+				AssistModeSelection = (AssistModeSelect)br.ReadByte();
+				AssistStartupLevel = br.ReadByte();
+
+				for (int i = 0; i < StandardAssistLevels.Length; ++i)
+				{
+					StandardAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
+					StandardAssistLevels[i].MaxCurrentPercent = br.ReadByte();
+					StandardAssistLevels[i].MaxThrottlePercent = br.ReadByte();
+					StandardAssistLevels[i].MaxCadencePercent = br.ReadByte();
+					StandardAssistLevels[i].MaxSpeedPercent = br.ReadByte();
+					StandardAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
+				}
+
+				for (int i = 0; i < SportAssistLevels.Length; ++i)
+				{
+					SportAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
+					SportAssistLevels[i].MaxCurrentPercent = br.ReadByte();
+					SportAssistLevels[i].MaxThrottlePercent = br.ReadByte();
+					SportAssistLevels[i].MaxCadencePercent = br.ReadByte();
+					SportAssistLevels[i].MaxSpeedPercent = br.ReadByte();
+					SportAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
+				}
+			}
+
+			return true;
+		}
+
+		public bool ParseFromBufferV7(byte[] buffer)
+		{
+			if (buffer.Length != ByteSizeV7)
+			{
+				return false;
+			}
+
+			using (var s = new MemoryStream(buffer))
+			{
+				var br = new BinaryReader(s);
+
+				UseFreedomUnits = br.ReadBoolean();
+
+				MaxCurrentAmps = br.ReadByte();
+				CurrentRampAmpsSecond = br.ReadByte();
+				MaxBatteryVolts = br.ReadUInt16() / 100f;
+				LowCutoffVolts = br.ReadByte();
+				MaxSpeedKph = br.ReadByte();
+
+				UseSpeedSensor = br.ReadBoolean();
+				UseShiftSensor = br.ReadBoolean();
+				UsePushWalk = br.ReadBoolean();
+				UseTemperatureSensor = (TemperatureSensor)br.ReadByte();
+				LightsMode = (LightsModeOptions)br.ReadByte();
+				UsePretension = br.ReadBoolean();
+				PretensionSpeedCutoffKph = br.ReadByte();
+				PretensionCurrentPercent = br.ReadByte();
+
+				WheelSizeInch = br.ReadUInt16() / 10f;
+				NumWheelSensorSignals = br.ReadByte();
+
+				PasStartDelayPulses = br.ReadByte();
+				PasStopDelayMilliseconds = br.ReadByte() * 10u;
+				PasKeepCurrentPercent = br.ReadByte();
+				PasKeepCurrentCadenceRpm = br.ReadByte();
+
+				ThrottleStartMillivolts = br.ReadUInt16();
+				ThrottleEndMillivolts = br.ReadUInt16();
+				ThrottleStartPercent = br.ReadByte();
+				ThrottleGlobalSpeedLimit = (ThrottleGlobalSpeedLimitOptions)br.ReadByte();
+				ThrottleGlobalSpeedLimitPercent = br.ReadByte();
+
+				ShiftInterruptDuration = br.ReadUInt16();
+				ShiftInterruptCurrentThresholdPercent = br.ReadByte();
+				ShiftSensorDebounceMilliseconds = br.ReadByte();
+
+				WalkModeDataDisplay = (WalkModeData)br.ReadByte();
+
+				AssistModeSelection = (AssistModeSelect)br.ReadByte();
+				AssistStartupLevel = br.ReadByte();
+
+				for (int i = 0; i < StandardAssistLevels.Length; ++i)
+				{
+					StandardAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
+					StandardAssistLevels[i].MaxCurrentPercent = br.ReadByte();
+					StandardAssistLevels[i].MaxThrottlePercent = br.ReadByte();
+					StandardAssistLevels[i].MaxCadencePercent = br.ReadByte();
+					StandardAssistLevels[i].MaxSpeedPercent = br.ReadByte();
+					StandardAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
+				}
+
+				for (int i = 0; i < SportAssistLevels.Length; ++i)
+				{
+					SportAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
+					SportAssistLevels[i].MaxCurrentPercent = br.ReadByte();
+					SportAssistLevels[i].MaxThrottlePercent = br.ReadByte();
+					SportAssistLevels[i].MaxCadencePercent = br.ReadByte();
+					SportAssistLevels[i].MaxSpeedPercent = br.ReadByte();
+					SportAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
+				}
+			}
+
+			return true;
+		}
+
 		public byte[] WriteToBuffer()
 		{
 			using (var s = new MemoryStream())
@@ -668,7 +847,7 @@ namespace BBSFW.Model
 
 				bw.Write((byte)MaxCurrentAmps);
 				bw.Write((byte)CurrentRampAmpsSecond);
-				bw.Write((UInt16)(MaxBatteryVolts * 100));
+				bw.Write((UInt16)Math.Round(MaxBatteryVolts * 100));
 				bw.Write((byte)LowCutoffVolts);
 				bw.Write((byte)MaxSpeedKph);
 
@@ -679,8 +858,9 @@ namespace BBSFW.Model
 				bw.Write((byte)LightsMode);
 				bw.Write(UsePretension);
 				bw.Write((byte)PretensionSpeedCutoffKph);
+				bw.Write((byte)PretensionCurrentPercent);
 
-				bw.Write((UInt16)(WheelSizeInch * 10));
+				bw.Write((UInt16)Math.Round(WheelSizeInch * 10));
 				bw.Write((byte)NumWheelSensorSignals);
 
 				bw.Write((byte)PasStartDelayPulses);
@@ -696,6 +876,7 @@ namespace BBSFW.Model
 
 				bw.Write((UInt16)ShiftInterruptDuration);
 				bw.Write((byte)ShiftInterruptCurrentThresholdPercent);
+				bw.Write((byte)ShiftSensorDebounceMilliseconds);
 
 				bw.Write((byte)WalkModeDataDisplay);
 
@@ -728,7 +909,12 @@ namespace BBSFW.Model
 
 		public void CopyFrom(Configuration cfg)
 		{
-			Target = cfg.Target;
+			// Controller type is unknown for configurations read from files saved by older
+			// versions, never replace a known controller type with unknown.
+			if (cfg.Target != BbsfwConnection.Controller.Unknown)
+			{
+				Target = cfg.Target;
+			}
 
 			UseFreedomUnits = cfg.UseFreedomUnits;
 			MaxCurrentAmps = cfg.MaxCurrentAmps;
@@ -740,6 +926,7 @@ namespace BBSFW.Model
 			UsePushWalk = cfg.UsePushWalk;
 			UsePretension = cfg.UsePretension;
 			PretensionSpeedCutoffKph = cfg.PretensionSpeedCutoffKph;
+			PretensionCurrentPercent = cfg.PretensionCurrentPercent;
 			UseTemperatureSensor = cfg.UseTemperatureSensor;
 			LightsMode = cfg.LightsMode;
 			WheelSizeInch = cfg.WheelSizeInch;
@@ -756,6 +943,7 @@ namespace BBSFW.Model
 			ThrottleGlobalSpeedLimitPercent = cfg.ThrottleGlobalSpeedLimitPercent;
 			ShiftInterruptDuration = cfg.ShiftInterruptDuration;
 			ShiftInterruptCurrentThresholdPercent = cfg.ShiftInterruptCurrentThresholdPercent;
+			ShiftSensorDebounceMilliseconds = cfg.ShiftSensorDebounceMilliseconds;
 			WalkModeDataDisplay = cfg.WalkModeDataDisplay;
 			AssistModeSelection = cfg.AssistModeSelection;
 			AssistStartupLevel = cfg.AssistStartupLevel;
@@ -779,13 +967,40 @@ namespace BBSFW.Model
 				SportAssistLevels[i].MaxSpeedPercent = cfg.SportAssistLevels[i].MaxSpeedPercent;
 				SportAssistLevels[i].TorqueAmplificationFactor = cfg.SportAssistLevels[i].TorqueAmplificationFactor;
 			}
+
+			NormalizeForTarget();
 		}
 
+		public void SetTarget(BbsfwConnection.Controller target)
+		{
+			if (target != BbsfwConnection.Controller.Unknown)
+			{
+				Target = target;
+				NormalizeForTarget();
+			}
+		}
+
+		private void NormalizeForTarget()
+		{
+			if (Target == BbsfwConnection.Controller.Unknown)
+			{
+				return;
+			}
+
+			// Controllers without motor temperature sensor, selecting only the motor sensor
+			// would silently disable all thermal protection.
+			if (!IsFeatureSupported(Feature.MotorTemperatureSensor))
+			{
+				UseTemperatureSensor = IsFeatureSupported(Feature.ControllerTemperatureSensor)
+					? (TemperatureSensor)((int)UseTemperatureSensor & (int)TemperatureSensor.Controller)
+					: TemperatureSensor.Disabled;
+			}
+		}
 		public void ReadFromFile(string filepath)
 		{
 			var serializer = new XmlSerializer(typeof(Configuration));
 
-			using (var reader = new FileStream(filepath, FileMode.Open))
+			using (var reader = new FileStream(filepath, FileMode.Open, FileAccess.Read, FileShare.Read))
 			{
 				var obj = serializer.Deserialize(reader) as Configuration;
 				CopyFrom(obj);
@@ -796,7 +1011,8 @@ namespace BBSFW.Model
 		{
 			var serializer = new XmlSerializer(typeof(Configuration));
 			var settings = new XmlWriterSettings { Encoding = Encoding.UTF8, Indent = true };
-			using (var xmlWriter = XmlWriter.Create(new StreamWriter(filepath), settings))
+			using (var streamWriter = new StreamWriter(filepath, false, Encoding.UTF8))
+			using (var xmlWriter = XmlWriter.Create(streamWriter, settings))
 			{
 				serializer.Serialize(xmlWriter, this);
 			}
@@ -806,13 +1022,18 @@ namespace BBSFW.Model
 		{
 			ValidateLimits(MaxCurrentAmps, 5, MaxCurrentLimitAmps, "Max Current (A)");
 			ValidateLimits(CurrentRampAmpsSecond, 1, 255, "Current Ramp (A/s)");
-			ValidateLimits((uint)MaxBatteryVolts, 1, 100, "Max Battery Voltage (V)");
+			ValidateLimits(MaxBatteryVolts, 1, 100, "Max Battery Voltage (V)");
 			ValidateLimits(LowCutoffVolts, 1, 100, "Low Voltage Cut Off (V)");
+			if (LowCutoffVolts >= MaxBatteryVolts)
+			{
+				throw new Exception("Low Voltage Cut Off (V) must be lower than Max Battery Voltage (V).");
+			}
 
-			ValidateLimits((uint)WheelSizeInch, 10, 40, "Wheel Size (inch)");
+			ValidateLimits(WheelSizeInch, 10, 40, "Wheel Size (inch)");
 			ValidateLimits(NumWheelSensorSignals, 1, 10, "Wheel Sensor Signals");
 			ValidateLimits(MaxSpeedKph, 0, 180, "Max Speed (km/h)");
 			ValidateLimits(PretensionSpeedCutoffKph, 0, 100, "Pretension Speed Cutoff (km/h)");
+			ValidateLimits(PretensionCurrentPercent, 1, PretensionCurrentLimitPercent, "Pretension Current (%)");
 
 			ValidateLimits(PasStartDelayPulses, 0, 24, "Pas Delay (pulses)");
 			ValidateLimits(PasStopDelayMilliseconds, 50, 1000, "Pas Stop Delay (ms)");
@@ -820,12 +1041,17 @@ namespace BBSFW.Model
 			ValidateLimits(PasKeepCurrentCadenceRpm, 0, 255, "Pas Keep Current Cadence (rpm)");
 
 			ValidateLimits(ThrottleStartMillivolts, 200, 2500, "Throttle Start (mV)");
-			ValidateLimits(ThrottleEndMillivolts, 2500, 5000, "Throttle End (mV)");
+			ValidateLimits(ThrottleEndMillivolts, 2500, ThrottleEndLimitMillivolts, "Throttle End (mV)");
+			if (ThrottleEndMillivolts < ThrottleStartMillivolts + ThrottleMinRangeMillivolts)
+			{
+				throw new Exception("Throttle End (mV) must be at least " + ThrottleMinRangeMillivolts + " mV higher than Throttle Start (mV).");
+			}
 			ValidateLimits(ThrottleStartPercent, 0, 100, "Throttle Start (%)");
 			ValidateLimits(ThrottleGlobalSpeedLimitPercent, 0, 100, "Throttle Global Speed Limit (%)");
 
 			ValidateLimits(ShiftInterruptDuration, 50, 2000, "Shift Interrupt Duration (ms)");
 			ValidateLimits(ShiftInterruptCurrentThresholdPercent, 0, 100, "Shift Interrupt Current Threshold (%)");
+			ValidateLimits(ShiftSensorDebounceMilliseconds, 1, 25, "Shift Sensor Filter Time (ms)");
 
 			ValidateLimits(AssistStartupLevel, 0, 9, "Assist Startup Level");
 
@@ -835,7 +1061,11 @@ namespace BBSFW.Model
 				ValidateLimits(StandardAssistLevels[i].MaxThrottlePercent, 0, 100, $"Standard (Level {i}): Max Throttle (%)");
 				ValidateLimits(StandardAssistLevels[i].MaxCadencePercent, 0, 100, $"Standard (Level {i}): Max Cadence (%)");
 				ValidateLimits(StandardAssistLevels[i].MaxSpeedPercent, 0, 100, $"Standard (Level {i}): Max Speed (%)");
-				ValidateLimits((uint)StandardAssistLevels[i].TorqueAmplificationFactor, 0, 25, $"Standard (Level {i}): Torque Amplification");
+				ValidateLimits(StandardAssistLevels[i].TorqueAmplificationFactor, 0, 25, $"Standard (Level {i}): Torque Amplification");
+				if (!IsFeatureSupported(Feature.TorqueSensor) && StandardAssistLevels[i].Type.HasFlag(AssistFlagsType.PasTorque))
+				{
+					throw new Exception($"Standard (Level {i}): Torque PAS is not supported by this controller, select another assist type.");
+				}
 			}
 
 			for (int i = 0; i < SportAssistLevels.Length; ++i)
@@ -844,10 +1074,21 @@ namespace BBSFW.Model
 				ValidateLimits(SportAssistLevels[i].MaxThrottlePercent, 0, 100, $"Sport (Level {i}): Max Throttle (%)");
 				ValidateLimits(SportAssistLevels[i].MaxCadencePercent, 0, 100, $"Sport (Level {i}): Max Cadence (%)");
 				ValidateLimits(SportAssistLevels[i].MaxSpeedPercent, 0, 100, $"Sport (Level {i}): Max Speed (%)");
-				ValidateLimits((uint)SportAssistLevels[i].TorqueAmplificationFactor, 0, 25, $"Sport (Level {i}): Torque Amplification");
+				ValidateLimits(SportAssistLevels[i].TorqueAmplificationFactor, 0, 25, $"Sport (Level {i}): Torque Amplification");
+				if (!IsFeatureSupported(Feature.TorqueSensor) && SportAssistLevels[i].Type.HasFlag(AssistFlagsType.PasTorque))
+				{
+					throw new Exception($"Sport (Level {i}): Torque PAS is not supported by this controller, select another assist type.");
+				}
 			}
 		}
 
+		private void ValidateLimits(float value, float min, float max, string name)
+		{
+			if (float.IsNaN(value) || value < min || value > max)
+			{
+				throw new Exception(name + " must be in interval " + min + "-" + max + ".");
+			}
+		}
 		private void ValidateLimits(uint value, uint min, uint max, string name)
 		{
 			if (value < min || value > max)
