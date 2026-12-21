@@ -8,15 +8,33 @@ OpenBBS is maintained by Alex Janecek and was developed with assistance from Cla
 
 ⚠️ Warning: The firmware should NOT be flashed or configured while the eBike battery is charging!
 
+**Download:** [Releases](../../releases)  
+**Install:** [Flashing OpenBBS](docs/Flashing.md)  
+**Configure:** [OpenBBS Tool](docs/Config-Tool.md)
+
+## Status and tested hardware
+
+OpenBBS is developed and tested by one person on his own bikes. Treat it as experimental and ride carefully after flashing.
+
+| Hardware | Status |
+|---|---|
+| BBS02B, MCU STC15F2K60S2 | **Tested.** Two BBS02B controllers, one stock and one with upgraded MOSFETs (the MCU type was read from the upgraded one), with throttle, gear sensor, brake sensors and a speed sensor with two magnets |
+| BBS02B, MCU IAP15F2K61S2 | Not tested |
+| BBSHD | **Not tested.** The firmware builds and a firmware file is provided, but none of the OpenBBS changes have been run on a BBSHD |
+| TSDZ2 | Not tested, no firmware file provided. Builds from source |
+| Display | Tested with the Bafang SW102T |
+
 ## How OpenBBS differs from bbs-fw
 
 OpenBBS has its own version numbering (starting at 1.0.0) and its own settings format. **OpenBBS firmware must be configured with OpenBBS Tool.** The bbs-fw config tool does not work with it, and OpenBBS Tool cannot write settings to bbs-fw firmware.
 
 OpenBBS Tool can still *read* settings from a controller running bbs-fw, so you can carry your configuration across:
 
-1. Connect OpenBBS Tool to the controller while it still runs bbs-fw, choose Flash > Read, then File > Save.
+1. Connect OpenBBS Tool to the controller while it still runs bbs-fw, choose Flash > Read, then File > Save As.
 2. Flash the OpenBBS firmware. This resets the controller to default settings.
 3. Connect again, choose File > Open, then Flash > Write. Power cycle the controller.
+
+See [Flashing OpenBBS](docs/Flashing.md) for the full procedure.
 
 ### Firmware changes
 
@@ -50,7 +68,7 @@ cd src/firmware
 make all TARGET_CONTROLLER=BBS02
 ```
 
-`TARGET_CONTROLLER` is one of `BBS02`, `BBSHD` or `TSDZ2`. The result is `bbs-fw.hex`. Flashing is done the same way as for bbs-fw, see the [bbs-fw wiki](https://github.com/danielnilsson9/bbs-fw/wiki/Flash-Firmware-(BBS02-&-BBSHD)).
+`TARGET_CONTROLLER` is one of `BBS02`, `BBSHD` or `TSDZ2`. The result is `bbs-fw.hex`, see [Flashing OpenBBS](docs/Flashing.md). Released firmware files are built with SDCC 4.6.0.
 
 **OpenBBS Tool** is a Windows application and needs the .NET SDK. It can be built on Windows, or on macOS and Linux with:
 
@@ -70,8 +88,9 @@ OpenBBS is released under the GPL License, Version 3, the same license as bbs-fw
 Please report problems with OpenBBS to this project, not to bbs-fw.
 
 ## Known Issues
-* ⚠️ bbs-fw lists itself as unstable on BBS02 controllers. OpenBBS fixes the causes found so far (see above) but has only been run on two BBS02B controllers. Treat it as experimental.
-* Not tested on BBSHD or TSDZ2 by the OpenBBS author. Those targets build, but the changes have not been run on that hardware.
+* ⚠️ bbs-fw lists itself as unstable on BBS02 controllers. OpenBBS fixes the causes found so far (see above) but has only been run on two BBS02B controllers.
+* Not tested on BBSHD or TSDZ2, see [Status and tested hardware](#status-and-tested-hardware).
+* Pretension current can only be set in whole percent of max current, this is a limit of the motor control protocol.
 
 ## Features inherited from bbs-fw
 

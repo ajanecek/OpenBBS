@@ -1,0 +1,61 @@
+# OpenBBS Tool
+
+OpenBBS Tool configures a controller running OpenBBS firmware. It is a Windows program, download `OpenBBSTool.exe` from the [releases](../../releases). It needs the [.NET 6 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/6.0) (x64); Windows offers to download it if it is missing.
+
+The program is not signed, so Windows may show a "Windows protected your PC" warning the first time. Choose **More info**, then **Run anyway**.
+
+OpenBBS firmware must be configured with OpenBBS Tool. The bbs-fw config tool does not work with it. OpenBBS Tool can read settings from bbs-fw firmware but cannot write to it.
+
+## Connecting
+
+1. Power off the controller.
+2. Unplug the display and connect the programming cable in its place.
+3. Select the cable's COM port and click **Connect**.
+4. Power on the controller.
+
+The tool shows the controller type and firmware, for example "OpenBBS 1.1.1".
+
+* **Flash > Read** loads the settings stored in the controller.
+* **Flash > Write** stores the settings shown in the tool. **Power the controller off and on afterwards**, several settings are only applied at startup.
+* **Flash > Reset** restores default settings in the controller.
+* **File > Save As / Open** keeps settings in a file.
+
+The display and the programming cable use the same connector, so the event log can only be used with the display unplugged.
+
+## Settings
+
+Most settings are the same as in bbs-fw and are described in the [bbs-fw configuration guide](https://github.com/danielnilsson9/bbs-fw/wiki/Configuration-Tool). The differences in OpenBBS:
+
+### Limits
+
+The firmware refuses settings outside these limits, and the tool reports them before writing.
+
+| Setting | Limit |
+|---|---|
+| Max Current | 30 A on BBS02, 33 A on BBSHD |
+| Low Voltage Cutoff | Must be lower than Max Battery Voltage |
+| Throttle End | At most 4500 mV, and at least 500 mV above Throttle Start |
+| Temperature Sensor | Only sensors the controller has. The BBS02 has no motor sensor |
+
+### Shift Sensor Filter Time (ms)
+
+Time the shift sensor signal must be present before it counts as a gear shift, 1 to 25 ms, default 10. This keeps electrical noise from being taken for shifts. If power cuts in and out with the shift sensor enabled, increase it.
+
+### Signals (per rotation)
+
+Number of magnets on the wheel for the speed sensor. OpenBBS reads speed correctly with several magnets. More magnets make the speed reading respond faster at low speed.
+
+### Pretension Chain, Pretension Speed Cutoff, Pretension Current (%)
+
+Pretension keeps the motor turning at a low current while you coast, so the drivetrain is already taut when you pedal or use the throttle again. It is off by default and needs the speed sensor.
+
+* It is active above the **Pretension Speed Cutoff** and releases a little below it.
+* **Pretension Current** is 1 to 10 percent of Max Current, default 3. The motor only accepts whole percent steps. Too low and nothing happens, too high and the bike is pushed along while coasting. Start low and go up one step at a time.
+* Braking cancels it. It comes back half a second after the brake is released if the bike is still above the cutoff speed.
+* It is not applied on disabled assist levels such as level 0.
+
+While pretension is active the bike slows down less when you stop pedaling. Use the brakes as usual.
+
+### Speed sensor error (21h)
+
+With the speed sensor enabled, the display shows error 21 if the motor has been powered for 15 seconds without any signal from the speed sensor. Power is not cut. The error clears when a signal is seen. If you ride without a speed sensor, untick **Speed Sensor**.
