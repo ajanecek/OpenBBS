@@ -52,6 +52,7 @@ object ConfigXml {
         el("UsePretension", c.usePretension)
         el("PretensionSpeedCutoffKph", c.pretensionSpeedCutoffKph)
         el("PretensionCurrentPercent", c.pretensionCurrentPercent)
+        el("PretensionMode", c.pretensionMode.name)
         el("UseTemperatureSensor", c.useTemperatureSensor.name)
         el("LightsMode", c.lightsMode.name)
         el("WheelSizeInch", fmt(c.wheelSizeInch))
@@ -138,6 +139,7 @@ object ConfigXml {
             usePretension = bool("UsePretension", d.usePretension),
             pretensionSpeedCutoffKph = int("PretensionSpeedCutoffKph", d.pretensionSpeedCutoffKph),
             pretensionCurrentPercent = int("PretensionCurrentPercent", d.pretensionCurrentPercent),
+            pretensionMode = enum("PretensionMode", PretensionMode.entries, d.pretensionMode),
             useTemperatureSensor = enum("UseTemperatureSensor", TemperatureSensor.entries, d.useTemperatureSensor),
             lightsMode = enum("LightsMode", LightsMode.entries, d.lightsMode),
             wheelSizeInch = float("WheelSizeInch", d.wheelSizeInch),

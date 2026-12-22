@@ -11,7 +11,7 @@ package io.github.ajanecek.openbbs.core
 import kotlin.math.roundToInt
 
 enum class Controller(val id: Int) {
-    Unknown(0), BBSHD(1), BBS02(2), TSDZ2(3);
+    Unknown(0), BBSHD(1), BBS02(2);
 
     companion object {
         fun fromId(id: Int) = entries.firstOrNull { it.id == id } ?: Unknown
@@ -75,13 +75,22 @@ enum class LightsMode(val id: Int, val label: String) {
     }
 }
 
-enum class Feature { ShiftSensor, TorqueSensor, ControllerTemperatureSensor, MotorTemperatureSensor }
+enum class PretensionMode(val id: Int, val label: String) {
+    Coast(0, "Coasting"), Backpedal(1, "Backpedal");
+
+    companion object {
+        fun fromId(id: Int) = entries.firstOrNull { it.id == id } ?: Coast
+    }
+}
+
+enum class Feature { ShiftSensor, ControllerTemperatureSensor, MotorTemperatureSensor }
 
 object AssistFlags {
     const val PAS = 0x01
     const val THROTTLE = 0x02
     const val CRUISE = 0x04
     const val PAS_VARIABLE = 0x08
+    // Torque sensor assist of bbs-fw for TSDZ2, not supported. Only known in order to refuse it.
     const val PAS_TORQUE = 0x10
     const val CADENCE_OVERRIDE = 0x20
     const val SPEED_OVERRIDE = 0x40
@@ -98,7 +107,7 @@ enum class AssistBaseType(val label: String) {
 }
 
 enum class AssistPasVariant(val label: String) {
-    Cadence("Cadence"), Torque("Torque"), Variable("Variable")
+    Cadence("Cadence"), Variable("Variable")
 }
 
 data class AssistLevel(
@@ -121,7 +130,6 @@ data class AssistLevel(
 
     val pasVariant: AssistPasVariant
         get() = when {
-            has(AssistFlags.PAS_TORQUE) -> AssistPasVariant.Torque
             has(AssistFlags.PAS_VARIABLE) -> AssistPasVariant.Variable
             else -> AssistPasVariant.Cadence
         }
@@ -154,12 +162,11 @@ data class AssistLevel(
     }
 
     fun withPasVariant(value: AssistPasVariant): AssistLevel {
-        if (value == pasVariant) return this
+        if (value == pasVariant && !has(AssistFlags.PAS_TORQUE)) return this
         val variants = AssistFlags.PAS_TORQUE or AssistFlags.PAS_VARIABLE
         val overrides = AssistFlags.CADENCE_OVERRIDE or AssistFlags.SPEED_OVERRIDE
         val t = type and variants.inv()
         return when (value) {
-            AssistPasVariant.Torque -> copy(type = t or AssistFlags.PAS_TORQUE)
             AssistPasVariant.Variable -> copy(
                 type = (t or AssistFlags.PAS_VARIABLE) and AssistFlags.THROTTLE.inv() and overrides.inv(),
                 torqueAmplificationFactor = 0f, maxThrottlePercent = 0
@@ -194,6 +201,7 @@ data class Configuration(
     val usePretension: Boolean = false,
     val pretensionSpeedCutoffKph: Int = 0,
     val pretensionCurrentPercent: Int = DEFAULT_PRETENSION_CURRENT_PERCENT,
+    val pretensionMode: PretensionMode = PretensionMode.Coast,
     val useTemperatureSensor: TemperatureSensor = TemperatureSensor.All,
 
     val lightsMode: LightsMode = LightsMode.Default,
@@ -234,7 +242,6 @@ data class Configuration(
         get() = when (target) {
             Controller.BBSHD -> 33
             Controller.BBS02 -> 30
-            Controller.TSDZ2 -> 20
             Controller.Unknown -> 50
         }
 
@@ -242,7 +249,6 @@ data class Configuration(
         if (target == Controller.Unknown) return true
         return when (feature) {
             Feature.ShiftSensor -> target == Controller.BBSHD || target == Controller.BBS02
-            Feature.TorqueSensor -> target == Controller.TSDZ2
             Feature.ControllerTemperatureSensor -> target == Controller.BBSHD || target == Controller.BBS02
             Feature.MotorTemperatureSensor -> target == Controller.BBSHD
         }
@@ -299,6 +305,7 @@ data class Configuration(
         w.bool(usePretension)
         w.u8(pretensionSpeedCutoffKph)
         w.u8(pretensionCurrentPercent)
+        w.u8(pretensionMode.id)
 
         w.u16((wheelSizeInch * 10).roundToInt())
         w.u8(numWheelSensorSignals)
@@ -377,8 +384,8 @@ data class Configuration(
                 limits(l.maxCadencePercent, 0, 100, "$name (Level $i): Max Cadence (%)")
                 limits(l.maxSpeedPercent, 0, 100, "$name (Level $i): Max Speed (%)")
                 limits(l.torqueAmplificationFactor, 0, 25, "$name (Level $i): Torque Amplification")
-                if (!isFeatureSupported(Feature.TorqueSensor) && (l.type and AssistFlags.PAS_TORQUE) != 0) {
-                    throw ValidationException("$name (Level $i): Torque PAS is not supported by this controller, select another assist type.")
+                if ((l.type and AssistFlags.PAS_TORQUE) != 0) {
+                    throw ValidationException("$name (Level $i): Torque PAS is not supported, select another assist type.")
                 }
             }
         }
@@ -408,7 +415,7 @@ data class Configuration(
     }
 
     companion object {
-        const val CURRENT_VERSION = 7
+        const val CURRENT_VERSION = 8
         const val MIN_VERSION = 1
         const val MAX_VERSION = CURRENT_VERSION
 
@@ -434,6 +441,7 @@ data class Configuration(
             5 -> 154
             6 -> 155
             7 -> 156
+            8 -> 157
             else -> 0
         }
 
@@ -460,6 +468,7 @@ data class Configuration(
             val usePretension = if (version >= 5) r.bool() else false
             val pretensionSpeedCutoffKph = if (version >= 5) r.u8() else 0
             val pretensionCurrentPercent = if (version >= 7) r.u8() else DEFAULT_PRETENSION_CURRENT_PERCENT
+            val pretensionMode = if (version >= 8) PretensionMode.fromId(r.u8()) else PretensionMode.Coast
 
             val wheelSizeInch = r.u16() / 10f
             val numWheelSensorSignals = r.u8()
@@ -500,6 +509,7 @@ data class Configuration(
             return Configuration(
                 target, useFreedomUnits, maxCurrentAmps, currentRampAmpsSecond, maxBatteryVolts, lowCutoffVolts, maxSpeedKph,
                 useSpeedSensor, useShiftSensor, usePushWalk, usePretension, pretensionSpeedCutoffKph, pretensionCurrentPercent,
+                pretensionMode,
                 useTemperatureSensor, lightsMode, wheelSizeInch, numWheelSensorSignals,
                 pasStartDelayPulses, pasStopDelayMilliseconds, pasKeepCurrentPercent, pasKeepCurrentCadenceRpm,
                 throttleStartMillivolts, throttleEndMillivolts, throttleStartPercent, throttleGlobalSpeedLimit, throttleGlobalSpeedLimitPercent,

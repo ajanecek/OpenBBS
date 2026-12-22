@@ -9,9 +9,9 @@ import org.junit.Test
 
 /** Controller side of the protocol, written from the firmware's extcom.c. */
 private class FakeController(
-    var major: Int = 1, var minor: Int = 1, var patch: Int = 1,
-    var configVersion: Int = 7, var typeByte: Int = 2 or 0x80,
-    var config: ByteArray = ByteArray(156),
+    var major: Int = 1, var minor: Int = 2, var patch: Int = 0,
+    var configVersion: Int = 8, var typeByte: Int = 2 or 0x80,
+    var config: ByteArray = ByteArray(157),
     var accept: Boolean = true,
     var poweredOn: Boolean = true,
     var chunk: Int = 1000
@@ -88,8 +88,8 @@ class ConnectionTest {
         assertTrue(conn.connect(5000))
         assertEquals(Controller.BBS02, conn.controller)
         assertTrue(conn.isOpenBbs)
-        assertEquals("OpenBBS 1.1.1", conn.firmwareVersion)
-        assertEquals(7, conn.configVersion)
+        assertEquals("OpenBBS 1.2.0", conn.firmwareVersion)
+        assertEquals(8, conn.configVersion)
         assertEquals(true, ctrl.eventLogEnabled)
 
         val cfg = conn.readConfiguration(5000)!!
@@ -97,6 +97,7 @@ class ConnectionTest {
         assertEquals(25, cfg.maxCurrentAmps)
         assertEquals(27.5f, cfg.wheelSizeInch)
         assertEquals(4, cfg.pretensionCurrentPercent)
+        assertEquals(PretensionMode.Backpedal, cfg.pretensionMode)
 
         val changed = cfg.copy(maxCurrentAmps = 18, pretensionCurrentPercent = 5)
         assertEquals(true, conn.writeConfiguration(changed, 5000))
@@ -141,7 +142,7 @@ class ConnectionTest {
 
     @Test fun upstreamFirmwareIsReadOnly() = runTest {
         // bbs-fw 1.5.0: config version 4, no OpenBBS flag
-        val v4 = sampleBuffer.toMutableList().also { it.removeAt(32); it.removeAt(14); it.removeAt(13); it.removeAt(12) }.toByteArray()
+        val v4 = sampleBuffer.toMutableList().also { it.removeAt(33); it.removeAt(15); it.removeAt(14); it.removeAt(13); it.removeAt(12) }.toByteArray()
         val ctrl = FakeController(major = 1, minor = 5, patch = 0, configVersion = 4, typeByte = 2, config = v4)
         val conn = pair(ctrl)
         assertTrue(conn.connect(5000))

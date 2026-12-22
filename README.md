@@ -2,7 +2,7 @@
 
 Open source firmware and configuration tool for the Bafang BBS02 and BBSHD mid-drive motor controllers.
 
-OpenBBS is a fork of [bbs-fw](https://github.com/danielnilsson9/bbs-fw) by Daniel Nilsson. It started from the bbs-fw development branch after release 1.5.0 and focuses on making the firmware dependable on the BBS02. All of the original functionality is kept; credit for the design and nearly all of the code belongs to the bbs-fw project.
+OpenBBS is a fork of [bbs-fw](https://github.com/danielnilsson9/bbs-fw) by Daniel Nilsson. It started from the bbs-fw development branch after release 1.5.0 and focuses on making the firmware dependable on the BBS02. All of the original functionality for the BBS02 and BBSHD is kept; credit for the design and nearly all of the code belongs to the bbs-fw project.
 
 OpenBBS is maintained by Alex Janecek and was developed with assistance from Claude (Anthropic).
 
@@ -21,7 +21,7 @@ OpenBBS is developed and tested by one person on his own bikes. Treat it as expe
 | BBS02B, MCU STC15F2K60S2 | **Tested.** Two BBS02B controllers, one stock and one with upgraded MOSFETs (the MCU type was read from the upgraded one), with throttle, gear sensor, brake sensors and a speed sensor with two magnets |
 | BBS02B, MCU IAP15F2K61S2 | Not tested |
 | BBSHD | **Not tested.** The firmware builds and a firmware file is provided, but none of the OpenBBS changes have been run on a BBSHD |
-| TSDZ2 | Not tested, no firmware file provided. Builds from source |
+| TSDZ2 | Not supported. bbs-fw supports it, OpenBBS removed it in version 1.2.0 because it could not be tested |
 | Display | Tested with the Bafang SW102T |
 | Android app | Tested on an Amazon Fire tablet, Fire OS 7 (Android 9) |
 
@@ -47,7 +47,13 @@ See [Flashing OpenBBS](docs/Flashing.md) for the full procedure.
 * **Commands to the motor control MCU are resent** if they are not acknowledged.
 * **Speed sensor error (21h) is shown on the display** when the motor has been powered for 15 seconds without a speed signal. Power is not cut.
 * **A race in the serial transmit code is fixed**, which could send bytes out of order.
-* **Drivetrain pretension** (from the bbs-fw development branch) has a configurable current (1-10% of max current, bbs-fw uses a fixed 1%), is not applied on disabled assist levels such as level 0, releases with some hysteresis below the cutoff speed, and no longer counts as pedaling for the global throttle speed limit.
+* **Drivetrain pretension** (from the bbs-fw development branch) has a configurable current (1-10% of max current, bbs-fw uses a fixed 1%), is not applied on disabled assist levels such as level 0, releases with some hysteresis below the cutoff speed, and no longer counts as pedaling for the global throttle speed limit. It can be set to start only after pedaling backwards instead of on every coast (Pretension Mode).
+* **Settings are kept when updating** from OpenBBS 1.0 or 1.1. Settings added since get their default value.
+* **Low voltage ramp down works as intended.** Because of a 16 bit overflow the ramp started at a lower voltage than designed (43.4 V instead of 44.05 V with the default 48 V settings), and between "empty" and the cutoff voltage the limit was lifted again instead of held at 20%. A missing voltage reading at power on is no longer taken for an empty battery.
+* **Throttle fault is handled everywhere.** A faulted throttle no longer adds power on pedal assist levels with throttle, and cruise disengages instead of resuming by itself when the fault clears.
+* **Communication with the motor control MCU recovers from a stray byte**, which previously left voltage, current and status frozen until power off.
+* **Long pedaling without a stop** (about half an hour) no longer causes a short assist dropout, and very slow pedal movement no longer adds up to pass the PAS start delay.
+* **Voltage calibration refuses values far from the measured voltage**, which would have shifted the low voltage cutoff.
 * **Diagnostics without the event log.** Building with `SHIFT_DIAG=1` shows shift sensor input statistics in the display's range field, for setups where the display and programming cable share a port.
 * The firmware builds on macOS as well as Linux and Windows.
 
@@ -69,7 +75,13 @@ cd src/firmware
 make all TARGET_CONTROLLER=BBS02
 ```
 
-`TARGET_CONTROLLER` is one of `BBS02`, `BBSHD` or `TSDZ2`. The result is `bbs-fw.hex`, see [Flashing OpenBBS](docs/Flashing.md). Released firmware files are built with SDCC 4.6.0.
+`TARGET_CONTROLLER` is `BBS02` or `BBSHD`. The result is `bbs-fw.hex`, see [Flashing OpenBBS](docs/Flashing.md). Released firmware files are built with SDCC 4.6.0.
+
+The ride logic and the settings storage have tests which run on the development machine, with simulated sensors and motor. They need a C compiler and make, not SDCC:
+
+```
+make -C src/firmware/test
+```
 
 **OpenBBS Tool** is a Windows application and needs the .NET SDK. It can be built on Windows, or on macOS and Linux with:
 
@@ -77,7 +89,11 @@ make all TARGET_CONTROLLER=BBS02
 dotnet publish src/tool/bbs-fw-tool.csproj -c Release -p:EnableWindowsTargeting=true
 ```
 
-Running it requires the .NET 6 Desktop Runtime on Windows.
+Running it requires the .NET 8 Desktop Runtime on Windows. The tests of its configuration handling run on any platform:
+
+```
+dotnet test src/tool-tests
+```
 
 **OpenBBS Tool for Android** is in `src/android` and needs the Android SDK and JDK 17 or 21. Open the folder in Android Studio, or build with:
 
@@ -97,7 +113,7 @@ Please report problems with OpenBBS to this project, not to bbs-fw.
 
 ## Known Issues
 * ⚠️ bbs-fw lists itself as unstable on BBS02 controllers. OpenBBS fixes the causes found so far (see above) but has only been run on two BBS02B controllers.
-* Not tested on BBSHD or TSDZ2, see [Status and tested hardware](#status-and-tested-hardware).
+* Not tested on BBSHD, see [Status and tested hardware](#status-and-tested-hardware).
 * Pretension current can only be set in whole percent of max current, this is a limit of the motor control protocol.
 
 ## Features inherited from bbs-fw
@@ -139,7 +155,7 @@ V1.?     | IAP15F2K61S2 |             | Supported from BBS-FW version 1.1
 BBS02A - No idea, not tested, not recommended to try unless you have an already bricked controller.
 
 ### TSDZ2
-Compatible with TSDZ2A/B using the STM microcontroller (which is nearly all off them).
+Not supported by OpenBBS from version 1.2.0, the config tools no longer offer the torque sensor settings. Use [bbs-fw](https://github.com/danielnilsson9/bbs-fw) for the TSDZ2.
 
 ### Displays and Controller 
 

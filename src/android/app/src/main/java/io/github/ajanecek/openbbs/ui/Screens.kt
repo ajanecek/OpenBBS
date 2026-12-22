@@ -58,6 +58,7 @@ import io.github.ajanecek.openbbs.core.AssistPasVariant
 import io.github.ajanecek.openbbs.core.Configuration
 import io.github.ajanecek.openbbs.core.Feature
 import io.github.ajanecek.openbbs.core.LightsMode
+import io.github.ajanecek.openbbs.core.PretensionMode
 import io.github.ajanecek.openbbs.core.LogLevel
 import io.github.ajanecek.openbbs.core.ThrottleGlobalSpeedLimit
 import io.github.ajanecek.openbbs.core.WalkModeData
@@ -186,6 +187,7 @@ fun SystemScreen(vm: MainViewModel) {
             }
             DropdownRow("Lights Mode:", c.lightsMode, LightsMode.entries, text = { it.label }) { v -> vm.edit { it.copy(lightsMode = v) } }
             SwitchRow("Pretension Chain:", c.usePretension, enabled = c.useSpeedSensor) { v -> vm.edit { it.copy(usePretension = v) } }
+            DropdownRow("Pretension Mode:", c.pretensionMode, PretensionMode.entries, enabled = c.useSpeedSensor, text = { it.label }) { v -> vm.edit { it.copy(pretensionMode = v) } }
             if (metric) {
                 IntField(vm, "pretCut", "Pretension Speed Cutoff (km/h):", c.pretensionSpeedCutoffKph, enabled = c.useSpeedSensor) { v ->
                     vm.edit { it.copy(pretensionSpeedCutoffKph = v) }
@@ -304,12 +306,8 @@ fun AssistLevelsScreen(vm: MainViewModel) {
                 when (level.baseType) {
                     AssistBaseType.Disabled -> {}
                     AssistBaseType.Pas -> {
-                        val variants = AssistPasVariant.entries.filter { it != AssistPasVariant.Torque || c.isFeatureSupported(Feature.TorqueSensor) }
                         val variable = level.pasVariant == AssistPasVariant.Variable
-                        DropdownRow("Variant:", level.pasVariant, variants, text = { it.label }) { v -> update(true) { it.withPasVariant(v) } }
-                        if (level.pasVariant == AssistPasVariant.Torque) {
-                            FloatField(vm, "$id.torque", "Torque Amplification:", level.torqueAmplificationFactor) { v -> update(false) { it.copy(torqueAmplificationFactor = v) } }
-                        }
+                        DropdownRow("Variant:", level.pasVariant, AssistPasVariant.entries, text = { it.label }) { v -> update(true) { it.withPasVariant(v) } }
                         IntField(vm, "$id.current", "Max Current (%):", level.maxCurrentPercent) { v -> update(false) { it.copy(maxCurrentPercent = v) } }
                         IntField(vm, "$id.cadence", "Max Cadence (%):", level.maxCadencePercent) { v -> update(false) { it.copy(maxCadencePercent = v) } }
                         IntField(vm, "$id.speed", "Max Speed (%):", level.maxSpeedPercent) { v -> update(false) { it.copy(maxSpeedPercent = v) } }

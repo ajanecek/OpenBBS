@@ -11,6 +11,7 @@
   <UsePretension>true</UsePretension>
   <PretensionSpeedCutoffKph>17</PretensionSpeedCutoffKph>
   <PretensionCurrentPercent>4</PretensionCurrentPercent>
+  <PretensionMode>Backpedal</PretensionMode>
   <UseTemperatureSensor>Controller</UseTemperatureSensor>
   <LightsMode>AlwaysOn</LightsMode>
   <WheelSizeInch>27.5</WheelSizeInch>

@@ -11,7 +11,7 @@ namespace BBSFW.Model
 	[XmlRoot("BBSFW", Namespace ="https://github.com/danielnilsson9/bbs-fw")]
 	public class Configuration
 	{
-		public const int CurrentVersion = 7;
+		public const int CurrentVersion = 8;
 		public const int MinVersion = 1;
 		public const int MaxVersion = CurrentVersion;
 
@@ -26,6 +26,7 @@ namespace BBSFW.Model
 		public const int ByteSizeV5 = 154;
 		public const int ByteSizeV6 = 155;
 		public const int ByteSizeV7 = 156;
+		public const int ByteSizeV8 = 157;
 
 		public const uint DefaultShiftSensorDebounceMilliseconds = 10;
 		public const uint DefaultPretensionCurrentPercent = 3;
@@ -38,7 +39,6 @@ namespace BBSFW.Model
 		public enum Feature
 		{
 			ShiftSensor,
-			TorqueSensor,
 			ControllerTemperatureSensor,
 			MotorTemperatureSensor
 		}
@@ -61,6 +61,8 @@ namespace BBSFW.Model
 					return ByteSizeV6;
 				case 7:
 					return ByteSizeV7;
+				case 8:
+					return ByteSizeV8;
 			}
 
 			return 0;
@@ -129,6 +131,12 @@ namespace BBSFW.Model
 			BrakeLight = 3
 		}
 
+		public enum PretensionModeOptions
+		{
+			Coast = 0,
+			Backpedal = 1
+		}
+
 		public class AssistLevel
 		{
 			[XmlAttribute]
@@ -171,8 +179,6 @@ namespace BBSFW.Model
 						return 33;
 					case BbsfwConnection.Controller.BBS02:
 						return 30;
-					case BbsfwConnection.Controller.TSDZ2:
-						return 20;
 				}
 
 				return 50;
@@ -197,6 +203,7 @@ namespace BBSFW.Model
 		public bool UsePretension;
 		public uint PretensionSpeedCutoffKph;
 		public uint PretensionCurrentPercent;
+		public PretensionModeOptions PretensionMode;
 		public TemperatureSensor UseTemperatureSensor;
 
 		// lights
@@ -275,6 +282,7 @@ namespace BBSFW.Model
 			ShiftInterruptCurrentThresholdPercent = 0;
 			ShiftSensorDebounceMilliseconds = DefaultShiftSensorDebounceMilliseconds;
 			PretensionCurrentPercent = DefaultPretensionCurrentPercent;
+			PretensionMode = PretensionModeOptions.Coast;
 
 			WalkModeDataDisplay = WalkModeData.Speed;
 
@@ -303,8 +311,6 @@ namespace BBSFW.Model
 			{
 				case Feature.ShiftSensor:
 					return new[] { BbsfwConnection.Controller.BBSHD, BbsfwConnection.Controller.BBS02 }.Contains(Target);
-				case Feature.TorqueSensor:
-					return new[] { BbsfwConnection.Controller.TSDZ2 }.Contains(Target);
 				case Feature.ControllerTemperatureSensor:
 					return new[] { BbsfwConnection.Controller.BBSHD, BbsfwConnection.Controller.BBS02 }.Contains(Target);
 				case Feature.MotorTemperatureSensor:
@@ -314,9 +320,14 @@ namespace BBSFW.Model
 			return false;
 		}
 
-		public bool ParseFromBufferV1(byte[] buffer)
+		/// <summary>
+		/// Parse configuration as stored by the firmware, in the layout of the given config version.
+		/// Settings which do not exist in the version get their default value.
+		/// </summary>
+		/// <returns>false if the version is not supported or the size does not match the version.</returns>
+		public bool ParseFromBuffer(int version, byte[] buffer)
 		{
-			if (buffer.Length != ByteSizeV1)
+			if (version < MinVersion || version > MaxVersion || buffer.Length != GetByteSize(version))
 			{
 				return false;
 			}
@@ -329,508 +340,56 @@ namespace BBSFW.Model
 
 				MaxCurrentAmps = br.ReadByte();
 				CurrentRampAmpsSecond = br.ReadByte();
+				MaxBatteryVolts = version >= 2 ? br.ReadUInt16() / 100f : 0f;
 				LowCutoffVolts = br.ReadByte();
 				MaxSpeedKph = br.ReadByte();
 
 				UseSpeedSensor = br.ReadBoolean();
-				/* UseDisplay = */ br.ReadBoolean();
+				// was "use display" before version 3
+				bool shiftOrDisplay = br.ReadBoolean();
+				UseShiftSensor = version >= 3 ? shiftOrDisplay : true;
 				UsePushWalk = br.ReadBoolean();
+				UseTemperatureSensor = version >= 2 ? (TemperatureSensor)br.ReadByte() : TemperatureSensor.All;
+				LightsMode = version >= 4 ? (LightsModeOptions)br.ReadByte() : LightsModeOptions.Default;
+				UsePretension = version >= 5 ? br.ReadBoolean() : false;
+				PretensionSpeedCutoffKph = version >= 5 ? br.ReadByte() : 0u;
+				PretensionCurrentPercent = version >= 7 ? br.ReadByte() : DefaultPretensionCurrentPercent;
+				PretensionMode = version >= 8 ? (PretensionModeOptions)br.ReadByte() : PretensionModeOptions.Coast;
 
 				WheelSizeInch = br.ReadUInt16() / 10f;
 				NumWheelSensorSignals = br.ReadByte();
 
 				PasStartDelayPulses = br.ReadByte();
 				PasStopDelayMilliseconds = br.ReadByte() * 10u;
+				PasKeepCurrentPercent = version >= 3 ? br.ReadByte() : 100u;
+				PasKeepCurrentCadenceRpm = version >= 3 ? br.ReadByte() : 255u;
 
 				ThrottleStartMillivolts = br.ReadUInt16();
 				ThrottleEndMillivolts = br.ReadUInt16();
 				ThrottleStartPercent = br.ReadByte();
+				ThrottleGlobalSpeedLimit = version >= 4 ? (ThrottleGlobalSpeedLimitOptions)br.ReadByte() : ThrottleGlobalSpeedLimitOptions.Disabled;
+				ThrottleGlobalSpeedLimitPercent = version >= 4 ? br.ReadByte() : 100u;
+
+				ShiftInterruptDuration = version >= 3 ? br.ReadUInt16() : 600u;
+				ShiftInterruptCurrentThresholdPercent = version >= 3 ? br.ReadByte() : 10u;
+				ShiftSensorDebounceMilliseconds = version >= 6 ? br.ReadByte() : DefaultShiftSensorDebounceMilliseconds;
+
+				WalkModeDataDisplay = version >= 2 ? (WalkModeData)br.ReadByte() : WalkModeData.Speed;
 
 				AssistModeSelection = (AssistModeSelect)br.ReadByte();
 				AssistStartupLevel = br.ReadByte();
 
-				for (int i = 0; i < StandardAssistLevels.Length; ++i)
+				foreach (var levels in new[] { StandardAssistLevels, SportAssistLevels })
 				{
-					StandardAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					StandardAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					StandardAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-				}
-
-				for (int i = 0; i < SportAssistLevels.Length; ++i)
-				{
-					SportAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					SportAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					SportAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					SportAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					SportAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-				}
-			}
-
-			// apply default settings for non existing options in version
-			MaxBatteryVolts = 0f;
-			UseTemperatureSensor = TemperatureSensor.All;
-			WalkModeDataDisplay = WalkModeData.Speed;
-			PasKeepCurrentPercent = 100;
-			PasKeepCurrentCadenceRpm = 255;
-			UseShiftSensor = true;
-			ShiftInterruptDuration = 600;
-			ShiftInterruptCurrentThresholdPercent = 10;
-			LightsMode = LightsModeOptions.Default;
-			UsePretension = false;
-			PretensionSpeedCutoffKph = 16;
-			ThrottleGlobalSpeedLimit = ThrottleGlobalSpeedLimitOptions.Disabled;
-			ThrottleGlobalSpeedLimitPercent = 100;
-			UsePretension = false;
-			PretensionSpeedCutoffKph = 0;
-
-			return true;
-		}
-
-		public bool ParseFromBufferV2(byte[] buffer)
-		{
-			if (buffer.Length != ByteSizeV2)
-			{
-				return false;
-			}
-
-			using (var s = new MemoryStream(buffer))
-			{
-				var br = new BinaryReader(s);
-
-				UseFreedomUnits = br.ReadBoolean();
-
-				MaxCurrentAmps = br.ReadByte();
-				CurrentRampAmpsSecond = br.ReadByte();
-				MaxBatteryVolts = br.ReadUInt16() / 100f;
-				LowCutoffVolts = br.ReadByte();
-				MaxSpeedKph = br.ReadByte();
-
-				UseSpeedSensor = br.ReadBoolean();
-				/* UseDisplay = */ br.ReadBoolean();
-				UsePushWalk = br.ReadBoolean();
-				UseTemperatureSensor = (TemperatureSensor)br.ReadByte();
-
-				WheelSizeInch = br.ReadUInt16() / 10f;
-				NumWheelSensorSignals = br.ReadByte();
-
-				PasStartDelayPulses = br.ReadByte();
-				PasStopDelayMilliseconds = br.ReadByte() * 10u;
-				PasKeepCurrentCadenceRpm = 255;
-				PasKeepCurrentPercent = 100;
-
-				ThrottleStartMillivolts = br.ReadUInt16();
-				ThrottleEndMillivolts = br.ReadUInt16();
-				ThrottleStartPercent = br.ReadByte();
-
-				WalkModeDataDisplay = (WalkModeData)br.ReadByte();
-
-				AssistModeSelection = (AssistModeSelect)br.ReadByte();
-				AssistStartupLevel = br.ReadByte();
-
-				for (int i = 0; i < StandardAssistLevels.Length; ++i)
-				{
-					StandardAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					StandardAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					StandardAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-				}
-
-				for (int i = 0; i < SportAssistLevels.Length; ++i)
-				{
-					SportAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					SportAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					SportAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					SportAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					SportAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-				}
-			}
-
-			// apply default settings for non existing options in version
-			PasKeepCurrentPercent = 100;
-			PasKeepCurrentCadenceRpm = 255;
-			UseShiftSensor = true;
-			ShiftInterruptDuration = 600;
-			ShiftInterruptCurrentThresholdPercent = 10;
-			LightsMode = LightsModeOptions.Default;
-			UsePretension = false;
-			PretensionSpeedCutoffKph = 16;
-			ThrottleGlobalSpeedLimit = ThrottleGlobalSpeedLimitOptions.Disabled;
-			ThrottleGlobalSpeedLimitPercent = 100;
-			UsePretension = false;
-			PretensionSpeedCutoffKph = 0;
-
-			return true;
-		}
-
-		public bool ParseFromBufferV3(byte[] buffer)
-		{
-			if (buffer.Length != ByteSizeV3)
-			{
-				return false;
-			}
-
-			using (var s = new MemoryStream(buffer))
-			{
-				var br = new BinaryReader(s);
-
-				UseFreedomUnits = br.ReadBoolean();
-
-				MaxCurrentAmps = br.ReadByte();
-				CurrentRampAmpsSecond = br.ReadByte();
-				MaxBatteryVolts = br.ReadUInt16() / 100f;
-				LowCutoffVolts = br.ReadByte();
-				MaxSpeedKph = br.ReadByte();
-
-				UseSpeedSensor = br.ReadBoolean();
-				UseShiftSensor = br.ReadBoolean();
-				UsePushWalk = br.ReadBoolean();
-				UseTemperatureSensor = (TemperatureSensor)br.ReadByte();
-
-				WheelSizeInch = br.ReadUInt16() / 10f;
-				NumWheelSensorSignals = br.ReadByte();
-
-				PasStartDelayPulses = br.ReadByte();
-				PasStopDelayMilliseconds = br.ReadByte() * 10u;
-				PasKeepCurrentPercent = br.ReadByte();
-				PasKeepCurrentCadenceRpm = br.ReadByte();
-
-				ThrottleStartMillivolts = br.ReadUInt16();
-				ThrottleEndMillivolts = br.ReadUInt16();
-				ThrottleStartPercent = br.ReadByte();
-
-				ShiftInterruptDuration = br.ReadUInt16();
-				ShiftInterruptCurrentThresholdPercent = br.ReadByte();
-
-				WalkModeDataDisplay = (WalkModeData)br.ReadByte();
-
-				AssistModeSelection = (AssistModeSelect)br.ReadByte();
-				AssistStartupLevel = br.ReadByte();
-
-				for (int i = 0; i < StandardAssistLevels.Length; ++i)
-				{
-					StandardAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					StandardAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					StandardAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					StandardAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
-				}
-
-				for (int i = 0; i < SportAssistLevels.Length; ++i)
-				{
-					SportAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					SportAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					SportAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					SportAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					SportAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					SportAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
-				}
-			}
-
-			// apply default settings for non existing options in version
-			LightsMode = LightsModeOptions.Default;
-			ThrottleGlobalSpeedLimit = ThrottleGlobalSpeedLimitOptions.Disabled;
-			ThrottleGlobalSpeedLimitPercent = 100;
-			UsePretension = false;
-			PretensionSpeedCutoffKph = 0;
-
-			return true;
-		}
-
-		public bool ParseFromBufferV4(byte[] buffer)
-		{
-			if (buffer.Length != ByteSizeV4)
-			{
-				return false;
-			}
-
-			using (var s = new MemoryStream(buffer))
-			{
-				var br = new BinaryReader(s);
-
-				UseFreedomUnits = br.ReadBoolean();
-
-				MaxCurrentAmps = br.ReadByte();
-				CurrentRampAmpsSecond = br.ReadByte();
-				MaxBatteryVolts = br.ReadUInt16() / 100f;
-				LowCutoffVolts = br.ReadByte();
-				MaxSpeedKph = br.ReadByte();
-
-				UseSpeedSensor = br.ReadBoolean();
-				UseShiftSensor = br.ReadBoolean();
-				UsePushWalk = br.ReadBoolean();
-				UseTemperatureSensor = (TemperatureSensor)br.ReadByte();
-				LightsMode = (LightsModeOptions)br.ReadByte();
-
-				WheelSizeInch = br.ReadUInt16() / 10f;
-				NumWheelSensorSignals = br.ReadByte();
-
-				PasStartDelayPulses = br.ReadByte();
-				PasStopDelayMilliseconds = br.ReadByte() * 10u;
-				PasKeepCurrentPercent = br.ReadByte();
-				PasKeepCurrentCadenceRpm = br.ReadByte();
-
-				ThrottleStartMillivolts = br.ReadUInt16();
-				ThrottleEndMillivolts = br.ReadUInt16();
-				ThrottleStartPercent = br.ReadByte();
-				ThrottleGlobalSpeedLimit = (ThrottleGlobalSpeedLimitOptions)br.ReadByte();
-				ThrottleGlobalSpeedLimitPercent = br.ReadByte();
-
-				ShiftInterruptDuration = br.ReadUInt16();
-				ShiftInterruptCurrentThresholdPercent = br.ReadByte();
-
-				WalkModeDataDisplay = (WalkModeData)br.ReadByte();
-
-				AssistModeSelection = (AssistModeSelect)br.ReadByte();
-				AssistStartupLevel = br.ReadByte();
-
-				for (int i = 0; i < StandardAssistLevels.Length; ++i)
-				{
-					StandardAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					StandardAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					StandardAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					StandardAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
-				}
-
-				for (int i = 0; i < SportAssistLevels.Length; ++i)
-				{
-					SportAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					SportAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					SportAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					SportAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					SportAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					SportAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
-				}
-			}
-
-			// apply default settings for non existing options in version
-			UsePretension = false;
-			PretensionSpeedCutoffKph = 0;
-
-			return true;
-		}
-
-		public bool ParseFromBufferV5(byte[] buffer)
-		{
-			if (buffer.Length != ByteSizeV5)
-			{
-				return false;
-			}
-
-			using (var s = new MemoryStream(buffer))
-			{
-				var br = new BinaryReader(s);
-
-				UseFreedomUnits = br.ReadBoolean();
-
-				MaxCurrentAmps = br.ReadByte();
-				CurrentRampAmpsSecond = br.ReadByte();
-				MaxBatteryVolts = br.ReadUInt16() / 100f;
-				LowCutoffVolts = br.ReadByte();
-				MaxSpeedKph = br.ReadByte();
-
-				UseSpeedSensor = br.ReadBoolean();
-				UseShiftSensor = br.ReadBoolean();
-				UsePushWalk = br.ReadBoolean();
-				UseTemperatureSensor = (TemperatureSensor)br.ReadByte();
-				LightsMode = (LightsModeOptions)br.ReadByte();
-				UsePretension = br.ReadBoolean();
-				PretensionSpeedCutoffKph = br.ReadByte();
-
-				WheelSizeInch = br.ReadUInt16() / 10f;
-				NumWheelSensorSignals = br.ReadByte();
-
-				PasStartDelayPulses = br.ReadByte();
-				PasStopDelayMilliseconds = br.ReadByte() * 10u;
-				PasKeepCurrentPercent = br.ReadByte();
-				PasKeepCurrentCadenceRpm = br.ReadByte();
-
-				ThrottleStartMillivolts = br.ReadUInt16();
-				ThrottleEndMillivolts = br.ReadUInt16();
-				ThrottleStartPercent = br.ReadByte();
-				ThrottleGlobalSpeedLimit = (ThrottleGlobalSpeedLimitOptions)br.ReadByte();
-				ThrottleGlobalSpeedLimitPercent = br.ReadByte();
-
-				ShiftInterruptDuration = br.ReadUInt16();
-				ShiftInterruptCurrentThresholdPercent = br.ReadByte();
-
-				WalkModeDataDisplay = (WalkModeData)br.ReadByte();
-
-				AssistModeSelection = (AssistModeSelect)br.ReadByte();
-				AssistStartupLevel = br.ReadByte();
-
-				for (int i = 0; i < StandardAssistLevels.Length; ++i)
-				{
-					StandardAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					StandardAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					StandardAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					StandardAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
-				}
-
-				for (int i = 0; i < SportAssistLevels.Length; ++i)
-				{
-					SportAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					SportAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					SportAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					SportAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					SportAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					SportAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
-				}
-			}
-
-			return true;
-		}
-
-		public bool ParseFromBufferV6(byte[] buffer)
-		{
-			if (buffer.Length != ByteSizeV6)
-			{
-				return false;
-			}
-
-			using (var s = new MemoryStream(buffer))
-			{
-				var br = new BinaryReader(s);
-
-				UseFreedomUnits = br.ReadBoolean();
-
-				MaxCurrentAmps = br.ReadByte();
-				CurrentRampAmpsSecond = br.ReadByte();
-				MaxBatteryVolts = br.ReadUInt16() / 100f;
-				LowCutoffVolts = br.ReadByte();
-				MaxSpeedKph = br.ReadByte();
-
-				UseSpeedSensor = br.ReadBoolean();
-				UseShiftSensor = br.ReadBoolean();
-				UsePushWalk = br.ReadBoolean();
-				UseTemperatureSensor = (TemperatureSensor)br.ReadByte();
-				LightsMode = (LightsModeOptions)br.ReadByte();
-				UsePretension = br.ReadBoolean();
-				PretensionSpeedCutoffKph = br.ReadByte();
-
-				WheelSizeInch = br.ReadUInt16() / 10f;
-				NumWheelSensorSignals = br.ReadByte();
-
-				PasStartDelayPulses = br.ReadByte();
-				PasStopDelayMilliseconds = br.ReadByte() * 10u;
-				PasKeepCurrentPercent = br.ReadByte();
-				PasKeepCurrentCadenceRpm = br.ReadByte();
-
-				ThrottleStartMillivolts = br.ReadUInt16();
-				ThrottleEndMillivolts = br.ReadUInt16();
-				ThrottleStartPercent = br.ReadByte();
-				ThrottleGlobalSpeedLimit = (ThrottleGlobalSpeedLimitOptions)br.ReadByte();
-				ThrottleGlobalSpeedLimitPercent = br.ReadByte();
-
-				ShiftInterruptDuration = br.ReadUInt16();
-				ShiftInterruptCurrentThresholdPercent = br.ReadByte();
-				ShiftSensorDebounceMilliseconds = br.ReadByte();
-
-				WalkModeDataDisplay = (WalkModeData)br.ReadByte();
-
-				AssistModeSelection = (AssistModeSelect)br.ReadByte();
-				AssistStartupLevel = br.ReadByte();
-
-				for (int i = 0; i < StandardAssistLevels.Length; ++i)
-				{
-					StandardAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					StandardAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					StandardAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					StandardAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
-				}
-
-				for (int i = 0; i < SportAssistLevels.Length; ++i)
-				{
-					SportAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					SportAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					SportAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					SportAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					SportAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					SportAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
-				}
-			}
-
-			return true;
-		}
-
-		public bool ParseFromBufferV7(byte[] buffer)
-		{
-			if (buffer.Length != ByteSizeV7)
-			{
-				return false;
-			}
-
-			using (var s = new MemoryStream(buffer))
-			{
-				var br = new BinaryReader(s);
-
-				UseFreedomUnits = br.ReadBoolean();
-
-				MaxCurrentAmps = br.ReadByte();
-				CurrentRampAmpsSecond = br.ReadByte();
-				MaxBatteryVolts = br.ReadUInt16() / 100f;
-				LowCutoffVolts = br.ReadByte();
-				MaxSpeedKph = br.ReadByte();
-
-				UseSpeedSensor = br.ReadBoolean();
-				UseShiftSensor = br.ReadBoolean();
-				UsePushWalk = br.ReadBoolean();
-				UseTemperatureSensor = (TemperatureSensor)br.ReadByte();
-				LightsMode = (LightsModeOptions)br.ReadByte();
-				UsePretension = br.ReadBoolean();
-				PretensionSpeedCutoffKph = br.ReadByte();
-				PretensionCurrentPercent = br.ReadByte();
-
-				WheelSizeInch = br.ReadUInt16() / 10f;
-				NumWheelSensorSignals = br.ReadByte();
-
-				PasStartDelayPulses = br.ReadByte();
-				PasStopDelayMilliseconds = br.ReadByte() * 10u;
-				PasKeepCurrentPercent = br.ReadByte();
-				PasKeepCurrentCadenceRpm = br.ReadByte();
-
-				ThrottleStartMillivolts = br.ReadUInt16();
-				ThrottleEndMillivolts = br.ReadUInt16();
-				ThrottleStartPercent = br.ReadByte();
-				ThrottleGlobalSpeedLimit = (ThrottleGlobalSpeedLimitOptions)br.ReadByte();
-				ThrottleGlobalSpeedLimitPercent = br.ReadByte();
-
-				ShiftInterruptDuration = br.ReadUInt16();
-				ShiftInterruptCurrentThresholdPercent = br.ReadByte();
-				ShiftSensorDebounceMilliseconds = br.ReadByte();
-
-				WalkModeDataDisplay = (WalkModeData)br.ReadByte();
-
-				AssistModeSelection = (AssistModeSelect)br.ReadByte();
-				AssistStartupLevel = br.ReadByte();
-
-				for (int i = 0; i < StandardAssistLevels.Length; ++i)
-				{
-					StandardAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					StandardAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					StandardAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					StandardAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					StandardAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
-				}
-
-				for (int i = 0; i < SportAssistLevels.Length; ++i)
-				{
-					SportAssistLevels[i].Type = (AssistFlagsType)br.ReadByte();
-					SportAssistLevels[i].MaxCurrentPercent = br.ReadByte();
-					SportAssistLevels[i].MaxThrottlePercent = br.ReadByte();
-					SportAssistLevels[i].MaxCadencePercent = br.ReadByte();
-					SportAssistLevels[i].MaxSpeedPercent = br.ReadByte();
-					SportAssistLevels[i].TorqueAmplificationFactor = br.ReadByte() / 10f;
+					for (int i = 0; i < levels.Length; ++i)
+					{
+						levels[i].Type = (AssistFlagsType)br.ReadByte();
+						levels[i].MaxCurrentPercent = br.ReadByte();
+						levels[i].MaxThrottlePercent = br.ReadByte();
+						levels[i].MaxCadencePercent = br.ReadByte();
+						levels[i].MaxSpeedPercent = br.ReadByte();
+						levels[i].TorqueAmplificationFactor = version >= 3 ? br.ReadByte() / 10f : 0f;
+					}
 				}
 			}
 
@@ -859,6 +418,7 @@ namespace BBSFW.Model
 				bw.Write(UsePretension);
 				bw.Write((byte)PretensionSpeedCutoffKph);
 				bw.Write((byte)PretensionCurrentPercent);
+				bw.Write((byte)PretensionMode);
 
 				bw.Write((UInt16)Math.Round(WheelSizeInch * 10));
 				bw.Write((byte)NumWheelSensorSignals);
@@ -927,6 +487,7 @@ namespace BBSFW.Model
 			UsePretension = cfg.UsePretension;
 			PretensionSpeedCutoffKph = cfg.PretensionSpeedCutoffKph;
 			PretensionCurrentPercent = cfg.PretensionCurrentPercent;
+			PretensionMode = cfg.PretensionMode;
 			UseTemperatureSensor = cfg.UseTemperatureSensor;
 			LightsMode = cfg.LightsMode;
 			WheelSizeInch = cfg.WheelSizeInch;
@@ -1034,6 +595,10 @@ namespace BBSFW.Model
 			ValidateLimits(MaxSpeedKph, 0, 180, "Max Speed (km/h)");
 			ValidateLimits(PretensionSpeedCutoffKph, 0, 100, "Pretension Speed Cutoff (km/h)");
 			ValidateLimits(PretensionCurrentPercent, 1, PretensionCurrentLimitPercent, "Pretension Current (%)");
+			if (!Enum.IsDefined(typeof(PretensionModeOptions), PretensionMode))
+			{
+				throw new Exception("Pretension Mode is not valid.");
+			}
 
 			ValidateLimits(PasStartDelayPulses, 0, 24, "Pas Delay (pulses)");
 			ValidateLimits(PasStopDelayMilliseconds, 50, 1000, "Pas Stop Delay (ms)");
@@ -1062,9 +627,9 @@ namespace BBSFW.Model
 				ValidateLimits(StandardAssistLevels[i].MaxCadencePercent, 0, 100, $"Standard (Level {i}): Max Cadence (%)");
 				ValidateLimits(StandardAssistLevels[i].MaxSpeedPercent, 0, 100, $"Standard (Level {i}): Max Speed (%)");
 				ValidateLimits(StandardAssistLevels[i].TorqueAmplificationFactor, 0, 25, $"Standard (Level {i}): Torque Amplification");
-				if (!IsFeatureSupported(Feature.TorqueSensor) && StandardAssistLevels[i].Type.HasFlag(AssistFlagsType.PasTorque))
+				if (StandardAssistLevels[i].Type.HasFlag(AssistFlagsType.PasTorque))
 				{
-					throw new Exception($"Standard (Level {i}): Torque PAS is not supported by this controller, select another assist type.");
+					throw new Exception($"Standard (Level {i}): Torque PAS is not supported, select another assist type.");
 				}
 			}
 
@@ -1075,9 +640,9 @@ namespace BBSFW.Model
 				ValidateLimits(SportAssistLevels[i].MaxCadencePercent, 0, 100, $"Sport (Level {i}): Max Cadence (%)");
 				ValidateLimits(SportAssistLevels[i].MaxSpeedPercent, 0, 100, $"Sport (Level {i}): Max Speed (%)");
 				ValidateLimits(SportAssistLevels[i].TorqueAmplificationFactor, 0, 25, $"Sport (Level {i}): Torque Amplification");
-				if (!IsFeatureSupported(Feature.TorqueSensor) && SportAssistLevels[i].Type.HasFlag(AssistFlagsType.PasTorque))
+				if (SportAssistLevels[i].Type.HasFlag(AssistFlagsType.PasTorque))
 				{
-					throw new Exception($"Sport (Level {i}): Torque PAS is not supported by this controller, select another assist type.");
+					throw new Exception($"Sport (Level {i}): Torque PAS is not supported, select another assist type.");
 				}
 			}
 		}

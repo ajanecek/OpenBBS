@@ -18,7 +18,7 @@
 #define ASSIST_FLAG_THROTTLE			0x02
 #define ASSIST_FLAG_CRUISE				0x04
 #define ASSIST_FLAG_PAS_VARIABLE		0x08	// pas mode using throttle to set power level
-#define ASSIST_FLAG_PAS_TORQUE			0x10	// pas mode using torque sensor reading
+#define ASSIST_FLAG_PAS_TORQUE			0x10	// pas mode using torque sensor reading, not supported (no assist)
 #define ASSIST_FLAG_OVERRIDE_CADENCE	0x20	// pas option where max cadence is set to 100% when throttle overrides pas
 #define ASSIST_FLAG_OVERRIDE_SPEED		0x40	// pas option where max speed is set to 100% when throttle overrides pas
 
@@ -55,7 +55,10 @@
 #define LIGHTS_MODE_ALWAYS_ON			2
 #define LIGHTS_MODE_BRAKE_LIGHT			3
 
-#define CONFIG_VERSION					7
+#define PRETENSION_MODE_COAST			0	// applied whenever coasting above cutoff speed
+#define PRETENSION_MODE_BACKPEDAL		1	// started by pedaling backwards, see apply_pretension()
+
+#define CONFIG_VERSION					8
 #define PSTATE_VERSION					1
 
 
@@ -67,11 +70,10 @@ typedef struct
 	uint8_t max_cadence_percent;
 	uint8_t max_speed_percent;
 
-	// 10 => 1.0: 100w human power gives and additional 100w motor power
+	// Not used, there is no torque sensor. Kept for the layout of the stored configuration.
 	uint8_t torque_amplification_factor_x10;
 }  assist_level_t;
 
-// SDCC uses little endian for MCS51 and big endian for STM8...
 typedef struct
 {
 	// hmi units
@@ -94,6 +96,7 @@ typedef struct
 	uint8_t use_pretension;
 	uint8_t pretension_speed_cutoff_kph;
 	uint8_t pretension_current_percent;
+	uint8_t pretension_mode;
 
 	// speed sensor
 	uint8_t wheel_size_inch_x10_u16l;

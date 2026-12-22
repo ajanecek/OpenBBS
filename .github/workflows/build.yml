@@ -1,0 +1,78 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  firmware:
+    name: Firmware
+    runs-on: ubuntu-latest
+    env:
+      # version the released firmware files are built with
+      SDCC_VERSION: 4.6.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run tests
+        run: make -C src/firmware/test
+
+      - name: Install SDCC
+        run: |
+          curl -sSL -o sdcc.tar.bz2 "https://sourceforge.net/projects/sdcc/files/sdcc-linux-amd64/${SDCC_VERSION}/sdcc-${SDCC_VERSION}-amd64-unknown-linux2.5.tar.bz2/download"
+          mkdir "$HOME/sdcc-dist"
+          tar -xjf sdcc.tar.bz2 -C "$HOME/sdcc-dist"
+          rm sdcc.tar.bz2
+          dirname "$(find "$HOME/sdcc-dist" -type f -path '*/bin/sdcc' | head -n 1)" >> "$GITHUB_PATH"
+
+      - name: Build
+        working-directory: src/firmware
+        run: |
+          sdcc --version
+          mkdir -p "$RUNNER_TEMP/firmware"
+          for target in BBS02 BBSHD; do
+            make clean
+            make all TARGET_CONTROLLER=$target
+            cp bbs-fw.hex "$RUNNER_TEMP/firmware/openbbs-$(echo $target | tr '[:upper:]' '[:lower:]').hex"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: ${{ runner.temp }}/firmware/*.hex
+
+  tool:
+    name: OpenBBS Tool
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Run tests
+        run: dotnet test src/tool-tests
+
+      - name: Build
+        run: dotnet publish src/tool/bbs-fw-tool.csproj -c Release -o publish
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tool
+          path: publish/OpenBBSTool.exe
+
+  android:
+    name: OpenBBS Tool for Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Test and build
+        working-directory: src/android
+        run: ./gradlew testDebugUnitTest assembleDebug

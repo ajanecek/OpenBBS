@@ -182,7 +182,16 @@ void extcom_process()
 		if (res < msg_len)
 		{
 			// will not occur due to request/response communication
-			memcpy(msgbuf, msgbuf + res, msg_len - res);
+			// source and destination overlap, copy upwards byte by byte
+			// (memmove does not fit in the internal ram of the BBSHD build)
+			uint8_t* dst = msgbuf;
+			uint8_t* src = msgbuf + res;
+			uint8_t remaining = msg_len - (uint8_t)res;
+			while (remaining--)
+			{
+				*dst++ = *src++;
+			}
+
 			msg_len -= res;
 		}
 		else
@@ -460,12 +469,20 @@ static int16_t process_write_config()
 	uint8_t version = msgbuf[2];
 	uint8_t length = msgbuf[3];
 
+	if (length > BUFFER_SIZE - 5)
+	{
+		// can not be received
+		return DISCARD;
+	}
+
 	if (msg_len < 4 + length + 1)
 	{
 		return KEEP;
 	}
 
-	if (compute_checksum(msgbuf, (uint8_t)(4 + sizeof(config_t))) == msgbuf[4 + sizeof(config_t)])
+	// Checksum covers the length sent by the tool, a config of another version
+	// (other length) is then answered with a failed write instead of being discarded.
+	if (compute_checksum(msgbuf, (uint8_t)(4 + length)) == msgbuf[4 + length])
 	{
 		bool result = false;
 		// config with invalid values is rejected, reported as failed write to config tool

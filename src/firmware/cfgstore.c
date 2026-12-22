@@ -15,6 +15,7 @@
 #include "util.h"
 
 #include <string.h>
+#include <stddef.h>
 
 #define EEPROM_CONFIG_PAGE		0
 #define EEPROM_PSTATE_PAGE		1
@@ -30,16 +31,39 @@
 
 static const uint8_t default_current_limits[] = { 7, 10, 14, 19, 26, 36, 50, 70, 98 };
 
-#if HAS_TORQUE_SENSOR
-static const uint8_t default_torque_factors[] = { 10, 15, 23, 44, 57, 74, 88, 105, 126 };
-#endif
-
 typedef struct
 {
 	uint8_t version;
 	uint8_t length;
 	uint8_t checksum;
 } header_t;
+
+// Settings added to config_t since the first OpenBBS release (config version 6).
+// A config stored by an older OpenBBS version is upgraded by inserting the default
+// value of every setting added after it, the other settings are kept.
+//
+// Listed in the order added. The offset is the position in the layout of the version
+// which added the setting, each setting so far has been added below the previous one
+// which makes that the same as its offset in config_t.
+//
+// When changing config_t: only add single byte settings, list them here, never remove
+// or reorder existing ones.
+typedef struct
+{
+	uint8_t version;
+	uint8_t offset;
+	uint8_t value;
+} config_addition_t;
+
+#define CONFIG_UPGRADE_MIN_VERSION	6
+
+static const config_addition_t config_additions[] =
+{
+	{ 7, offsetof(config_t, pretension_current_percent), PRETENSION_CURRENT_PERCENT },
+	{ 8, offsetof(config_t, pretension_mode), PRETENSION_MODE_COAST }
+};
+
+#define NUM_CONFIG_ADDITIONS	(sizeof(config_additions) / sizeof(config_additions[0]))
 
 static header_t header;
 
@@ -50,6 +74,7 @@ static uint8_t read(uint8_t page, uint8_t version, uint8_t* dst, uint8_t size);
 static uint8_t write(uint8_t page, uint8_t version, uint8_t* src, uint8_t size);
 
 static bool read_config();
+static bool upgrade_config();
 static bool write_config();
 static void load_default_config();
 
@@ -108,9 +133,32 @@ bool cfgstore_validate_config(const config_t* cfg)
 	{
 		return false;
 	}
+
+	if (cfg->pretension_mode > PRETENSION_MODE_BACKPEDAL)
+	{
+		return false;
+	}
+
 	if (cfg->assist_startup_level > 9)
 	{
 		return false;
+	}
+
+	if (cfg->throttle_start_percent > 100 || cfg->throttle_global_spd_lim_percent > 100)
+	{
+		return false;
+	}
+
+	const assist_level_t* level = &cfg->assist_levels[0][0];
+	for (uint8_t i = 0; i < 20; ++i)
+	{
+		if (level->target_current_percent > 100 || level->max_throttle_current_percent > 100 ||
+			level->max_cadence_percent > 100 || level->max_speed_percent > 100)
+		{
+			return false;
+		}
+
+		++level;
 	}
 
 	return true;
@@ -119,7 +167,15 @@ void cfgstore_init()
 {
 	if (!read_config())
 	{
-		cfgstore_reset_config();
+		// Config stored by an older OpenBBS version is upgraded, anything else is replaced by defaults.
+		if (upgrade_config() && cfgstore_validate_config(&g_config))
+		{
+			write_config();
+		}
+		else
+		{
+			cfgstore_reset_config();
+		}
 	}
 	else if (!cfgstore_validate_config(&g_config))
 	{
@@ -186,6 +242,67 @@ static bool read_config()
 	return res == EEPROM_OK;
 }
 
+// Insert a byte in g_config holding size bytes, the bytes below move one position down.
+static void insert_config_byte(uint8_t offset, uint8_t size, uint8_t value)
+{
+	uint8_t* ptr = (uint8_t*)&g_config + size;
+
+	while (size > offset)
+	{
+		*ptr = *(ptr - 1);
+		--ptr;
+		--size;
+	}
+
+	*ptr = value;
+}
+
+static bool upgrade_config()
+{
+	uint8_t i;
+	int data;
+
+	// The stored header has not been verified at this point, the read may
+	// have failed for any reason. Read it again to find the stored version.
+	if (!eeprom_select_page(EEPROM_CONFIG_PAGE))
+	{
+		return false;
+	}
+
+	data = eeprom_read_byte(0);
+	if (data < CONFIG_UPGRADE_MIN_VERSION || data >= CONFIG_VERSION)
+	{
+		return false;
+	}
+
+	uint8_t version = (uint8_t)data;
+	uint8_t size = sizeof(config_t);
+	for (i = 0; i < NUM_CONFIG_ADDITIONS; ++i)
+	{
+		if (config_additions[i].version > version)
+		{
+			--size;
+		}
+	}
+
+	// verifies stored length and checksum
+	if (read(EEPROM_CONFIG_PAGE, version, (uint8_t*)&g_config, size) != EEPROM_OK)
+	{
+		return false;
+	}
+
+	for (i = 0; i < NUM_CONFIG_ADDITIONS; ++i)
+	{
+		if (config_additions[i].version > version)
+		{
+			insert_config_byte(config_additions[i].offset, size, config_additions[i].value);
+			++size;
+		}
+	}
+
+	return true;
+}
+
 static bool write_config()
 {
 	eventlog_write(EVT_MSG_CONFIG_WRITE_BEGIN);
@@ -230,6 +347,7 @@ static void load_default_config()
 	g_config.use_pretension = 0;
 	g_config.pretension_speed_cutoff_kph = 16;
 	g_config.pretension_current_percent = PRETENSION_CURRENT_PERCENT;
+	g_config.pretension_mode = PRETENSION_MODE_COAST;
 	g_config.use_temperature_sensor = TEMPERATURE_SENSOR_CONTR | TEMPERATURE_SENSOR_MOTOR;
 
 	g_config.lights_mode = LIGHTS_MODE_DEFAULT;
@@ -272,14 +390,8 @@ static void load_default_config()
 		g_config.assist_levels[0][i+1].max_speed_percent = 100;
 		g_config.assist_levels[0][i+1].max_throttle_current_percent = 100;
 
-#if HAS_TORQUE_SENSOR
-		g_config.assist_levels[0][i+1].flags |= ASSIST_FLAG_PAS_TORQUE;
-		g_config.assist_levels[0][i+1].target_current_percent = 100;
-		g_config.assist_levels[0][i+1].torque_amplification_factor_x10 = default_torque_factors[i];
-#else
 		g_config.assist_levels[0][i+1].target_current_percent = default_current_limits[i];
 		g_config.assist_levels[0][i+1].torque_amplification_factor_x10 = 0;
-#endif	
 	}
 }
 

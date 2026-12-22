@@ -90,13 +90,15 @@ namespace BBSFW.ViewModel
 				new ValueItemViewModel<Configuration.LightsModeOptions>(Configuration.LightsModeOptions.BrakeLight, "Brake Light"),
 			};
 
+		public static List<ValueItemViewModel<Configuration.PretensionModeOptions>> PretensionModeOptions { get; } =
+			new List<ValueItemViewModel<Configuration.PretensionModeOptions>>
+			{
+				new ValueItemViewModel<Configuration.PretensionModeOptions>(Configuration.PretensionModeOptions.Coast, "Coasting"),
+				new ValueItemViewModel<Configuration.PretensionModeOptions>(Configuration.PretensionModeOptions.Backpedal, "Backpedal"),
+			};
+
 
 		// support 
-
-		public bool IsTorqueSensorSupported
-		{
-			get { return _config.IsFeatureSupported(Configuration.Feature.TorqueSensor); }
-		}
 
 		public bool IsShiftSensorSupported
 		{
@@ -283,6 +285,22 @@ namespace BBSFW.ViewModel
 				{
 					_config.UsePretension = value;
 					OnPropertyChanged(nameof(UsePretension));
+				}
+			}
+		}
+
+		public ValueItemViewModel<Configuration.PretensionModeOptions> PretensionMode
+		{
+			get
+			{
+				return PretensionModeOptions.FirstOrDefault((e) => e.Value == _config.PretensionMode);
+			}
+			set
+			{
+				if (_config.PretensionMode != value.Value)
+				{
+					_config.PretensionMode = value.Value;
+					OnPropertyChanged(nameof(PretensionMode));
 				}
 			}
 		}

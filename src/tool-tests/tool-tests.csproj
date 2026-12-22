@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests of the configuration handling in OpenBBS Tool.
+
+    The tool itself is a Windows (WPF) application. The model classes are compiled
+    into this project directly so the tests run on any platform:
+
+      dotnet test src/tool-tests
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <RootNamespace>BBSFW.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <Nullable>disable</Nullable>
+    <!-- serial port listing in BbsfwConnection uses Windows only APIs, not called by the tests -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\tool\Model\*.cs" Link="Tool\Model\%(Filename)%(Extension)" />
+    <Compile Include="..\tool\Properties\Settings.Designer.cs" Link="Tool\Properties\Settings.Designer.cs" />
+  </ItemGroup>
+
+  <!-- Configuration samples shared with the tests of the Android app, both tools must agree on them. -->
+  <ItemGroup>
+    <None Include="..\android\app\src\test\resources\cfg.bin" Link="cfg.bin" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\android\app\src\test\resources\cfg.xml" Link="cfg.xml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\android\app\src\test\resources\old.xml" Link="old.xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+    <PackageReference Include="System.Configuration.ConfigurationManager" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -164,15 +164,12 @@ void uart_write(uint8_t byte)
 
 	uint8_t i = (tx1_head + 1) & TX1_BUFFER_MASK;
 
-	// wait for free space in buffer
-	uint8_t prev_tail = tx1_tail;
-	while (i == tx1_tail)
+	// Wait for free space in buffer. Watchdog is reset once per byte sent,
+	// the caller may be writing a long message without returning to main loop.
+	if (i == tx1_tail)
 	{
-		if (tx1_tail != prev_tail)
-		{
-			prev_tail = tx1_tail;
-			watchdog_yeild();
-		}
+		while (i == tx1_tail);
+		watchdog_yeild();
 	}
 
 	ES = 0;
@@ -207,15 +204,12 @@ void uart_motor_write(uint8_t byte)
 
 	uint8_t i = (tx2_head + 1) & TX2_BUFFER_MASK;
 
-	// wait for free space in buffer
-	uint8_t prev_tail = tx2_tail;
-	while (i == tx2_tail)
+	// Wait for free space in buffer. Watchdog is reset once per byte sent,
+	// the caller may be writing a long message without returning to main loop.
+	if (i == tx2_tail)
 	{
-		if (tx2_tail != prev_tail)
-		{
-			prev_tail = tx2_tail;
-			watchdog_yeild();
-		}
+		while (i == tx2_tail);
+		watchdog_yeild();
 	}
 
 	IE2 &= ~(1 << 0);

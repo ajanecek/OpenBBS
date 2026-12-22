@@ -16,24 +16,8 @@
 #endif
 
 
-#if defined(BBSHD) || defined(BBS02)
-	#define HAS_CONTROLLER_TEMP_SENSOR			1
-#else
-	#define HAS_CONTROLLER_TEMP_SENSOR			0
-#endif
-
-
-#if defined(TSDZ2)
-	#define HAS_TORQUE_SENSOR					1
-#else
-	#define HAS_TORQUE_SENSOR					0
-#endif
-
-#if defined(BBSHD) || defined(BBS02)
-	#define HAS_SHIFT_SENSOR_SUPPORT			1
-#else
-	#define HAS_SHIFT_SENSOR_SUPPORT			0
-#endif
+#define HAS_CONTROLLER_TEMP_SENSOR			1
+#define HAS_SHIFT_SENSOR_SUPPORT			1
 
 // Default motor current (% of max current) applied by drivetrain pretension, configurable in config tool.
 #define PRETENSION_CURRENT_PERCENT				3
@@ -43,6 +27,9 @@
 #define PRETENSION_CURRENT_LIMIT_PERCENT		10
 // Time after brake is released until drivetrain pretension may be applied again.
 #define PRETENSION_BRAKE_RELEASE_DELAY_MS		500
+// Number of PAS sensor pulses pedaled backwards to start drivetrain pretension in
+// backpedal mode, the same number of pulses pedaled forwards ends it again.
+#define PRETENSION_BACKPEDAL_PAS_PULSES			(PAS_PULSES_REVOLUTION / 4)
 // Default time the shift sensor signal must be stable before a change is accepted (1-25),
 // configurable in config tool.
 // Filters out electrical noise on the sensor input (BBS02/BBSHD).
@@ -73,20 +60,14 @@
 #define THROTTLE_END_VOLTAGE_LIMIT_MV			4500
 // Minimum difference between configured throttle start and end voltage.
 #define THROTTLE_MIN_RANGE_MV					500
-#if defined(BBS02)
-	#define MAX_CADENCE_RPM_X10					1500
-#elif defined(BBSHD)
+#if defined(BBSHD)
 	// Measured on BBSHD at 48V
 	#define MAX_CADENCE_RPM_X10					1680
 #else
-	#define MAX_CADENCE_RPM_X10					1200
+	#define MAX_CADENCE_RPM_X10					1500
 #endif
 
-#if defined(BBS02) || defined(BBSHD)
-	#define PAS_PULSES_REVOLUTION				24
-#elif defined(TSDZ2)
-	#define PAS_PULSES_REVOLUTION				20
-#endif
+#define PAS_PULSES_REVOLUTION					24
 
  // Applied to both motor and controller tmeperature sensor
 #define MAX_TEMPERATURE							85
@@ -165,29 +146,13 @@
 // override flag in config tool. Default is 100%.
 #define THROTTLE_CADENCE_OVERRIDE_PERCENT		100
 
-// Lower limit for cadence rpm in power calculation
-// for torque pas assist. When cadence is below this
-// limit you will get extra power.
-//
-// power_w = torque_Nm * cadence_rpm * 0.105
-//
-// The calculated power is then multipled by a factor
-// set by the assist level to get the final power which
-// the motor will contribute.
-//
-// The value configured below is the minimum value for
-// cadence_rpm to be used in the formula above. If the
-// actual cadence is lower it will be overriden by this
-// configured value.
-#define TORQUE_POWER_LOWER_RPM_X10				300
-
 // Number of PAS sensor pulses to engage cruise mode,
 // there are 24 pulses per revolution.
-#define CRUISE_ENGAGE_PAS_PULSES				PAS_PULSES_REVOLUTION / 2
+#define CRUISE_ENGAGE_PAS_PULSES				(PAS_PULSES_REVOLUTION / 2)
 
 // Number of PAS sensor pulses to disengage curise mode
 // by pedaling backwards.
-#define CRUISE_DISENGAGE_PAS_PULSES				PAS_PULSES_REVOLUTION / 2
+#define CRUISE_DISENGAGE_PAS_PULSES				(PAS_PULSES_REVOLUTION / 2)
 
 
 // Option to control what data is displayed in "Range" field on display
@@ -203,13 +168,9 @@
 // uncomment and select option above
 // #define DISPLAY_RANGE_FIELD_DATA		DISPLAY_RANGE_FIELD_ZERO
 
-// default to temperature if temperature sensors available (BBS2/BBSHD), else power (TSDZ2)
+// default to temperature
 #ifndef DISPLAY_RANGE_FIELD_DATA
-	#if HAS_CONTROLLER_TEMP_SENSOR || HAS_MOTOR_TEMP_SENSOR
 	#define DISPLAY_RANGE_FIELD_DATA		DISPLAY_RANGE_FIELD_TEMPERATURE
-	#else
-	#define DISPLAY_RANGE_FIELD_DATA		DISPLAY_RANGE_FIELD_POWER
-	#endif
-#endif 
+#endif
 
 #endif

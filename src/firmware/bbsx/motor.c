@@ -98,6 +98,13 @@ static int configure(uint16_t max_current_mA, uint8_t lvc_V);
 
 static void process_com_state_machine();
 
+// Voltage calibration is accepted within 25% of the nominal value.
+static bool is_valid_calibration(uint32_t steps_per_volt_x100)
+{
+	return steps_per_volt_x100 >= (ADC_STEPS_PER_VOLT_X100 - ADC_STEPS_PER_VOLT_X100 / 4) &&
+		steps_per_volt_x100 <= (ADC_STEPS_PER_VOLT_X100 + ADC_STEPS_PER_VOLT_X100 / 4);
+}
+
 
 void motor_pre_init()
 {
@@ -121,6 +128,11 @@ void motor_init(uint16_t max_current_mA, uint8_t lvc_V, int16_t adc_calib_volt_s
 	target_current = 0;
 	status_flags = 0;
 	adc_steps_per_volt_x100 = ADC_STEPS_PER_VOLT_X100 + adc_calib_volt_steps_x100;
+	if (!is_valid_calibration(adc_steps_per_volt_x100))
+	{
+		// stored calibration is not usable, it would give wrong voltage and low voltage cutoff
+		adc_steps_per_volt_x100 = ADC_STEPS_PER_VOLT_X100;
+	}
 	lvc_volt_x10 = (uint16_t)lvc_V * 10;
 	battery_volt_x10 = 0;
 	battery_adc_steps = 0;
@@ -212,6 +224,7 @@ void motor_set_target_speed(uint8_t percent)
 	{
 		target_speed = percent;
 		target_speed_changed = true;
+		set_speed_retries = 0;
 	}
 }
 
@@ -226,6 +239,7 @@ void motor_set_target_current(uint8_t percent)
 	{
 		target_current = percent;
 		target_current_changed = true;
+		set_current_retries = 0;
 	}
 }
 
@@ -234,10 +248,16 @@ int16_t motor_calibrate_battery_voltage(uint16_t actual_voltage_x100)
 	int16_t diff = 0;
 	if (actual_voltage_x100 != 0)
 	{
-		uint16_t calibrated_adc_steps_volt_x100 = (uint16_t)(((uint32_t)battery_adc_steps * 10000u) / actual_voltage_x100);
-		diff = calibrated_adc_steps_volt_x100 - ADC_STEPS_PER_VOLT_X100;
+		uint32_t calibrated_adc_steps_volt_x100 = ((uint32_t)battery_adc_steps * 10000u) / actual_voltage_x100;
 
-		adc_steps_per_volt_x100 = calibrated_adc_steps_volt_x100;
+		// Current calibration is kept if no voltage has been read from the motor controller yet
+		// or the given voltage is far from the measured one.
+		if (is_valid_calibration(calibrated_adc_steps_volt_x100))
+		{
+			adc_steps_per_volt_x100 = (uint16_t)calibrated_adc_steps_volt_x100;
+		}
+
+		diff = adc_steps_per_volt_x100 - ADC_STEPS_PER_VOLT_X100;
 	}
 	else
 	{
@@ -544,6 +564,10 @@ static void process_com_state_machine_idle()
 	{
 		return;
 	}
+
+	// Nothing is expected from the motor controller at this point. Anything in the receive
+	// buffer is a late or stray byte which would shift the next response, and every one after it.
+	while (uart_motor_available()) uart_motor_read();
 
 	if (target_current_changed)
 	{

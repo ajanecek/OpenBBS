@@ -23,13 +23,15 @@ uint16_t pas_get_cadence_rpm_x10();
 uint16_t pas_get_pulse_counter();
 bool pas_is_pedaling_forwards();
 bool pas_is_pedaling_backwards();
+// Number of pulses pedaled in the given direction since pedaling started, zero when
+// pedaling in the other direction or not at all. Direction and count are read together,
+// use these instead of combining pas_is_pedaling_x() with pas_get_pulse_counter().
+uint16_t pas_get_forward_pulses();
+uint16_t pas_get_backward_pulses();
 
 void speed_sensor_set_signals_per_rpm(uint8_t num_signals);
 bool speed_sensor_is_moving();
 uint16_t speed_sensor_get_rpm_x10();
-
-uint16_t torque_sensor_get_nm_x100();
-bool torque_sensor_ok();
 
 int16_t temperature_contr_x100();
 int16_t temperature_motor_x100();

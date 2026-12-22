@@ -8,7 +8,7 @@ This guide covers putting the OpenBBS firmware on a Bafang BBS02 or BBSHD contro
 * **You cannot get the original Bafang firmware back** unless you have a copy of it for your controller. It cannot be read out of the controller. You can always flash bbs-fw or another OpenBBS version later.
 * **Never flash or configure while the battery is charging.**
 * Flashing will void your warranty. Check what is legal where you ride before raising power or speed limits.
-* Coming from the original Bafang firmware, bbs-fw or OpenBBS 1.0, the controller starts on default settings after flashing. If it runs bbs-fw or OpenBBS, save your settings first, see [Keeping your settings](#keeping-your-settings).
+* Coming from the original Bafang firmware or bbs-fw, the controller starts on default settings after flashing. Updating from an older OpenBBS version keeps your settings. If the controller runs bbs-fw or OpenBBS, save your settings first in either case, see [Keeping your settings](#keeping-your-settings).
 
 ### Is my controller supported?
 
@@ -65,13 +65,15 @@ If the software reports any other chip, do not continue. Older BBS02 controllers
 
 If it fails, power off and repeat from step 10. It often takes more than one attempt.
 
-When it is done, unplug the programming cable. Before riding, connect [OpenBBS Tool](Config-Tool.md) and check the settings. Unless you updated from another OpenBBS 1.1 version, the controller is on default settings.
+When it is done, unplug the programming cable. Before riding, connect [OpenBBS Tool](Config-Tool.md) and check the settings. Unless you updated from another OpenBBS version, the controller is on default settings.
 
 On Linux and macOS, [stcgal](https://github.com/grigorig/stcgal) can be used in place of STC-ISP. This has not been tried with OpenBBS.
 
 ## Keeping your settings
 
-OpenBBS Tool can read the settings of a controller running bbs-fw or an older OpenBBS version, so you do not have to enter them again.
+When you update from an older OpenBBS version, the firmware keeps the stored settings. Settings which are new in the version you flash start on their default value. This needs **Erase all EEPROM data next time program code** to be unchecked as in the table above, and stored settings which the new version does not accept are replaced by defaults. Save your settings to a file before flashing so you can restore them if that happens.
+
+Coming from bbs-fw the stored settings are not kept, but OpenBBS Tool can read them from the controller before you flash, so you do not have to enter them again.
 
 1. **Before flashing**, connect OpenBBS Tool to the controller, choose **Flash > Read**, then **File > Save As**.
 2. Flash OpenBBS as described above.

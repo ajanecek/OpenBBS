@@ -65,9 +65,6 @@ static bool lights_state;
 static bool speed_sensor_error;
 
 void apply_pas_cadence(uint8_t* target_current, uint8_t throttle_percent);
-#if HAS_TORQUE_SENSOR
-void apply_pas_torque(uint8_t* target_current);
-#endif
 
 void apply_pretension(uint8_t* target_current);
 void apply_cruise(uint8_t* target_current, uint8_t throttle_percent);
@@ -98,13 +95,20 @@ void app_init()
 
 	uint16_t full_voltage_range_x100 =
 		EXPAND_U16(g_config.max_battery_x100v_u16h, g_config.max_battery_x100v_u16l) - lvc_voltage_x100;
-	uint16_t padded_voltage_range_x100 = (uint16_t)(full_voltage_range_x100 *
-		(100 - BATTERY_FULL_OFFSET_PERCENT - BATTERY_EMPTY_OFFSET_PERCENT) / 100);
+	// 32 bit, the multiplications overflow 16 bits for any normal battery
+	uint16_t padded_voltage_range_x100 = (uint16_t)(((uint32_t)full_voltage_range_x100 *
+		(100 - BATTERY_FULL_OFFSET_PERCENT - BATTERY_EMPTY_OFFSET_PERCENT)) / 100);
 
 	lvc_ramp_down_end_voltage_x100 = (uint16_t)(lvc_voltage_x100 +
-		(full_voltage_range_x100 * BATTERY_EMPTY_OFFSET_PERCENT / 100));
+		(((uint32_t)full_voltage_range_x100 * BATTERY_EMPTY_OFFSET_PERCENT) / 100));
 	lvc_ramp_down_start_voltage_x100 = (uint16_t)(lvc_ramp_down_end_voltage_x100 +
-		((padded_voltage_range_x100 * LVC_RAMP_DOWN_OFFSET_PERCENT) / 100));
+		(((uint32_t)padded_voltage_range_x100 * LVC_RAMP_DOWN_OFFSET_PERCENT) / 100));
+
+	if (lvc_ramp_down_start_voltage_x100 <= lvc_ramp_down_end_voltage_x100)
+	{
+		// avoid division by zero in low voltage ramp
+		lvc_ramp_down_start_voltage_x100 = lvc_ramp_down_end_voltage_x100 + 1;
+	}
 
 	global_speed_limit_rpm = 0;
 	global_throttle_speed_limit_rpm_x10 = 0;
@@ -146,6 +150,11 @@ void app_process()
 	uint8_t target_current = 0;
 	uint8_t target_cadence = assist_level_data.level.max_cadence_percent;
 	uint8_t throttle_percent = throttle_map_response(throttle_read());
+	if (!throttle_ok())
+	{
+		// A faulted throttle reads as anything up to 100%, never use the value.
+		throttle_percent = 0;
+	}
 
 	bool pas_engaged = false;
 	bool throttle_override = false;
@@ -161,16 +170,14 @@ void app_process()
 	else
 	{
 		apply_pas_cadence(&target_current, throttle_percent);
-#if HAS_TORQUE_SENSOR
-		apply_pas_torque(&target_current);
-#endif // HAS_TORQUE_SENSOR
 
 		pas_engaged = target_current > 0;
 
-		// applied after pas_engaged is evaluated, pretension is not pedal assist
-		apply_pretension(&target_current);
-
 		apply_cruise(&target_current, throttle_percent);
+
+		// applied after pas_engaged is evaluated, pretension is not pedal assist,
+		// and after cruise which sets target current to zero while paused
+		apply_pretension(&target_current);
 
 		throttle_override = apply_throttle(&target_current, throttle_percent);
 
@@ -335,11 +342,6 @@ uint8_t app_get_status_code()
 		return STATUS_ERROR_THROTTLE;
 	}
 
-	if (!torque_sensor_ok())
-	{
-		return STATUS_ERROR_TORQUE_SENSOR;
-	}
-
 	if (temperature_motor_c > MAX_TEMPERATURE)
 	{
 		return STATUS_ERROR_MOTOR_OVER_TEMP;
@@ -388,6 +390,13 @@ void apply_pretension(uint8_t* target_current)
 	// in the drivetrain, power is then applied without delay or clunk when pedaling
 	// or throttle is resumed.
 	//
+	// Coast mode: applied whenever speed is above the cutoff speed.
+	//
+	// Backpedal mode: only applied after the rider has pedaled backwards while above
+	// the cutoff speed. It then stays on until the brake is used, speed drops below
+	// the release speed or the rider pedals forwards again, after which it has to be
+	// started with a new backpedal.
+	//
 	// Never applied on disabled assist levels (e.g. level 0), brake overrides as usual.
 
 	if (!g_config.use_speed_sensor || !g_config.use_pretension || assist_level_data.level.flags == 0)
@@ -414,15 +423,31 @@ void apply_pretension(uint8_t* target_current)
 
 		pretension_blocked_until_ms = 0;
 	}
+
 	uint16_t current_speed_rpm_x10 = speed_sensor_get_rpm_x10();
 
-	if (current_speed_rpm_x10 > pretension_cutoff_speed_rpm_x10)
-	{
-		pretension_active = true;
-	}
-	else if (current_speed_rpm_x10 < pretension_release_speed_rpm_x10)
+	// Never applied at standstill, also not with cutoff speed set to zero.
+	if (current_speed_rpm_x10 < pretension_release_speed_rpm_x10 || current_speed_rpm_x10 == 0)
 	{
 		pretension_active = false;
+	}
+	else if (g_config.pretension_mode == PRETENSION_MODE_BACKPEDAL)
+	{
+		if (pas_get_backward_pulses() > PRETENSION_BACKPEDAL_PAS_PULSES)
+		{
+			if (current_speed_rpm_x10 > pretension_cutoff_speed_rpm_x10)
+			{
+				pretension_active = true;
+			}
+		}
+		else if (pas_get_forward_pulses() > PRETENSION_BACKPEDAL_PAS_PULSES)
+		{
+			pretension_active = false;
+		}
+	}
+	else if (current_speed_rpm_x10 > pretension_cutoff_speed_rpm_x10)
+	{
+		pretension_active = true;
 	}
 
 	if (pretension_active && *target_current < g_config.pretension_current_percent)
@@ -435,7 +460,7 @@ void apply_pas_cadence(uint8_t* target_current, uint8_t throttle_percent)
 {
 	if ((assist_level_data.level.flags & ASSIST_FLAG_PAS) && !(assist_level_data.level.flags & ASSIST_FLAG_PAS_TORQUE))
 	{
-		if (pas_is_pedaling_forwards() && pas_get_pulse_counter() > g_config.pas_start_delay_pulses)
+		if (pas_get_forward_pulses() > g_config.pas_start_delay_pulses)
 		{
 			if (assist_level_data.level.flags & ASSIST_FLAG_PAS_VARIABLE)
 			{
@@ -474,64 +499,21 @@ void apply_pas_cadence(uint8_t* target_current, uint8_t throttle_percent)
 	}
 }
 
-#if HAS_TORQUE_SENSOR
-void apply_pas_torque(uint8_t* target_current)
-{
-	if ((assist_level_data.level.flags & ASSIST_FLAG_PAS) && (assist_level_data.level.flags & ASSIST_FLAG_PAS_TORQUE))
-	{
-		if (pas_is_pedaling_forwards() && (pas_get_pulse_counter() > g_config.pas_start_delay_pulses || speed_sensor_is_moving()))
-		{
-			uint16_t torque_nm_x100 = torque_sensor_get_nm_x100();
-			uint16_t cadence_rpm_x10 = pas_get_cadence_rpm_x10();
-			if (cadence_rpm_x10 < TORQUE_POWER_LOWER_RPM_X10)
-			{
-				cadence_rpm_x10 = TORQUE_POWER_LOWER_RPM_X10;
-			}
-
-			uint16_t pedal_power_w_x10 = (uint16_t)(((uint32_t)torque_nm_x100 * cadence_rpm_x10) / 955);
-
-			// used in division below to calculate target current,
-			// clamp to 24V if no reading available (unexpected error).
-			uint16_t battery_voltage_x10 = MAX(motor_get_battery_voltage_x10(), 240);
-
-			uint16_t target_current_amp_x100 = (uint16_t)(((uint32_t)10 * pedal_power_w_x10 *
-				assist_level_data.level.torque_amplification_factor_x10) / battery_voltage_x10);
-
-			uint16_t max_current_amp_x100 = g_config.max_current_amps * 100;
-
-			// limit target to ensure no overflow in map result
-			if (target_current_amp_x100 > max_current_amp_x100)
-			{
-				target_current_amp_x100 = max_current_amp_x100;
-			}
-			uint8_t tmp_percent = (uint8_t)MAP32(target_current_amp_x100, 0, max_current_amp_x100, 0, 100);
-
-			// minimum 1 percent current if pedaling
-			if (tmp_percent < 1)
-			{
-				tmp_percent = 1;
-			}
-			// limit to maximum assist current for set level
-			else if (tmp_percent > assist_level_data.level.target_current_percent)
-			{
-				tmp_percent = assist_level_data.level.target_current_percent;
-			}
-
-			if (tmp_percent > *target_current)
-			{
-				*target_current = tmp_percent;
-			}
-		}
-	}
-}
-#endif
-
 void apply_cruise(uint8_t* target_current, uint8_t throttle_percent)
 {
 	static bool cruise_block_throttle_return = false;
 
-	if ((assist_level_data.level.flags & ASSIST_FLAG_CRUISE) && throttle_ok())
+	if (assist_level_data.level.flags & ASSIST_FLAG_CRUISE)
 	{
+		if (!throttle_ok())
+		{
+			// Cruise is controlled with the throttle. Disengage on throttle fault,
+			// otherwise cruise would resume by itself when the fault clears.
+			cruise_paused = true;
+			cruise_block_throttle_return = true;
+			return;
+		}
+
 		// pause cruise if brake activated
 		if (brake_is_activated())
 		{
@@ -540,7 +522,7 @@ void apply_cruise(uint8_t* target_current, uint8_t throttle_percent)
 		}
 
 		// pause cruise if started pedaling backwards
-		else if (pas_is_pedaling_backwards() && pas_get_pulse_counter() > CRUISE_DISENGAGE_PAS_PULSES)
+		else if (pas_get_backward_pulses() > CRUISE_DISENGAGE_PAS_PULSES)
 		{
 			cruise_paused = true;
 			cruise_block_throttle_return = true;
@@ -554,7 +536,7 @@ void apply_cruise(uint8_t* target_current, uint8_t throttle_percent)
 		}
 
 		// unpause cruise if pedaling forward while engaging throttle > 50%
-		else if (cruise_paused && !cruise_block_throttle_return && throttle_percent > 50 && pas_is_pedaling_forwards() && pas_get_pulse_counter() > CRUISE_ENGAGE_PAS_PULSES)
+		else if (cruise_paused && !cruise_block_throttle_return && throttle_percent > 50 && pas_get_forward_pulses() > CRUISE_ENGAGE_PAS_PULSES)
 		{
 			cruise_paused = false;
 			cruise_block_throttle_return = true;
@@ -609,6 +591,7 @@ bool apply_speed_limit(uint8_t* target_current, uint8_t throttle_percent, bool p
 	// global throttle speed limit applies if enabled in configuration, PAS is not engaged and throttle is used
 	bool global_throttle_limit_active =
 		!pas_engaged && 
+		assist_level != ASSIST_PUSH &&
 		throttle_percent > 0 &&
 		g_config.throttle_global_spd_lim_percent > 0 &&
 		(
@@ -691,11 +674,12 @@ bool apply_thermal_limit(uint8_t* target_current)
 
 	static bool temperature_limiting = false;
 
+	// readings above 127 C would wrap around to negative in 8 bits and disable the limit
 	int16_t temp_contr_x100 = temperature_contr_x100();
-	temperature_contr_c = temp_contr_x100 / 100;
+	temperature_contr_c = (int8_t)CLAMP(temp_contr_x100 / 100, -127, 127);
 
 	int16_t temp_motor_x100 = temperature_motor_x100();
-	temperature_motor_c = temp_motor_x100 / 100;
+	temperature_motor_c = (int8_t)CLAMP(temp_motor_x100 / 100, -127, 127);
 
 	int16_t max_temp_x100 = MAX(temp_contr_x100, temp_motor_x100);
 	int8_t max_temp = MAX(temperature_contr_c, temperature_motor_c);
@@ -758,7 +742,8 @@ bool apply_low_voltage_limit(uint8_t* target_current)
 		next_voltage_reading_ms = system_ms() + 125;
 		int32_t voltage_reading_x100 = motor_get_battery_voltage_x10() * 10ul;
 
-		if (voltage_reading_x100 < flt_min_bat_volt_x100)
+		// zero is no reading received from motor controller yet, the lowest voltage seen is never raised again
+		if (voltage_reading_x100 > 0 && voltage_reading_x100 < flt_min_bat_volt_x100)
 		{
 			flt_min_bat_volt_x100 = EXPONENTIAL_FILTER(flt_min_bat_volt_x100, voltage_reading_x100, 8);
 		}
@@ -780,9 +765,11 @@ bool apply_low_voltage_limit(uint8_t* target_current)
 			lvc_limiting = true;
 		}
 
-		if (voltage_x100 < lvc_voltage_x100)
+		// Below the end of the ramp the lowest current applies. Without this the mapping
+		// below gives a negative result which wraps around to no limit at all.
+		if (voltage_x100 < lvc_ramp_down_end_voltage_x100)
 		{
-			voltage_x100 = lvc_voltage_x100;
+			voltage_x100 = lvc_ramp_down_end_voltage_x100;
 		}
 
 		// Ramp down power until LVC_LOW_CURRENT_PERCENT when approaching LVC

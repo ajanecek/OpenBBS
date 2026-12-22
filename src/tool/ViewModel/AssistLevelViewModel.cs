@@ -22,7 +22,6 @@ namespace BBSFW.ViewModel
 		public enum AssistPasVariant
 		{
 			Cadence,
-			Torque,
 			Variable
 		}
 
@@ -44,11 +43,6 @@ namespace BBSFW.ViewModel
 				{
 					new ValueItemViewModel<AssistPasVariant>(AssistPasVariant.Cadence, "Cadence")
 				};
-
-				if (_configVm.IsTorqueSensorSupported)
-				{
-					variants.Add(new ValueItemViewModel<AssistPasVariant>(AssistPasVariant.Torque, "Torque"));
-				}
 
 				variants.Add(new ValueItemViewModel<AssistPasVariant>(AssistPasVariant.Variable, "Variable"));
 
@@ -100,7 +94,7 @@ namespace BBSFW.ViewModel
 							TargetCurrentPercent = 0;
 							MaxThrottlePercent = 0;
 							MaxSpeedPercent = 0;
-							TorqueAmplificationFactor = 0;
+							_level.TorqueAmplificationFactor = 0;
 							_level.Type = ClearThrottleFlag(_level.Type);
 							_level.Type = ClearPasVariantFlag(_level.Type);
 							IsThrottleCadenceOverrideEnabled = false;
@@ -108,8 +102,7 @@ namespace BBSFW.ViewModel
 							break;
 						case AssistBaseType.Throttle:
 							TargetCurrentPercent = 0;
-							TorqueAmplificationFactor = 0;
-							TargetCurrentPercent = 0;
+							_level.TorqueAmplificationFactor = 0;
 							_level.Type = ClearPasVariantFlag(_level.Type);
 							IsThrottleCadenceOverrideEnabled = false;
 							IsThrottleSpeedOverrideEnabled = false;
@@ -128,11 +121,7 @@ namespace BBSFW.ViewModel
 			get
 			{
 				var variant = AssistPasVariant.Cadence;
-				if (_level.Type.HasFlag(Configuration.AssistFlagsType.PasTorque))
-				{
-					variant = AssistPasVariant.Torque;
-				}
-				else if (_level.Type.HasFlag(Configuration.AssistFlagsType.PasVariable))
+				if (_level.Type.HasFlag(Configuration.AssistFlagsType.PasVariable))
 				{
 					variant = AssistPasVariant.Variable;
 				}
@@ -141,24 +130,24 @@ namespace BBSFW.ViewModel
 			}
 			set
 			{
-				if (value.Value != SelectedPasVariant.Value)
+				// torque pas (bbs-fw on TSDZ2, from a configuration file) is not supported, any selection replaces it
+				if (value.Value != SelectedPasVariant.Value || _level.Type.HasFlag(Configuration.AssistFlagsType.PasTorque))
 				{
 					_level.Type = ApplyPasVariantFlag(value.Value, _level.Type);
 					OnPropertyChanged(nameof(SelectedPasVariant));
 					OnPropertyChanged(nameof(IsPasAssistVariableVariant));
-					OnPropertyChanged(nameof(IsPasAssistTorqueVariant));
 
 					switch(value.Value)
 					{
 						case AssistPasVariant.Variable:
-							TorqueAmplificationFactor = 0;
+							_level.TorqueAmplificationFactor = 0;
 							IsThrottleEnabled = false;
 							IsThrottleCadenceOverrideEnabled = false;
 							IsThrottleSpeedOverrideEnabled = false;
 							MaxThrottlePercent = 0;
 							break;
 						case AssistPasVariant.Cadence:
-							TorqueAmplificationFactor = 0;
+							_level.TorqueAmplificationFactor = 0;
 							break;
 					}
 				}
@@ -207,11 +196,6 @@ namespace BBSFW.ViewModel
 		public bool IsPasAssistVariableVariant
 		{
 			get { return _level.Type.HasFlag(Configuration.AssistFlagsType.PasVariable); }
-		}
-
-		public bool IsPasAssistTorqueVariant
-		{
-			get { return _level.Type.HasFlag(Configuration.AssistFlagsType.PasTorque); }
 		}
 
 
@@ -268,19 +252,6 @@ namespace BBSFW.ViewModel
 			}
 		}
 
-		public float TorqueAmplificationFactor
-		{
-			get { return _level.TorqueAmplificationFactor; }
-			set
-			{
-				if (_level.TorqueAmplificationFactor != value)
-				{
-					_level.TorqueAmplificationFactor = value;
-					OnPropertyChanged(nameof(TorqueAmplificationFactor));
-				}
-			}
-		}
-
 
 		public AssistLevelViewModel(ConfigurationViewModel configVm, int id, Configuration.AssistLevel level)
 		{
@@ -325,9 +296,6 @@ namespace BBSFW.ViewModel
 			var result = ClearPasVariantFlag(flags);
 			switch (pasVariant)
 			{
-				case AssistPasVariant.Torque:
-					result |= Configuration.AssistFlagsType.PasTorque;
-					break;
 				case AssistPasVariant.Variable:
 					result |= Configuration.AssistFlagsType.PasVariable;
 					break;

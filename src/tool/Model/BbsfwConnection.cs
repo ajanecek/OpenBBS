@@ -28,8 +28,7 @@ namespace BBSFW.Model
 		{
 			Unknown = 0,
 			BBSHD = 1,
-			BBS02 = 2,
-			TSDZ2 = 3
+			BBS02 = 2
 		}
 
 		private const int REQUEST_TYPE_READ =			0x01;
@@ -353,6 +352,10 @@ namespace BBSFW.Model
 					byte type = (size == MessageSizeV1 ? (byte)Controller.BBSHD : _rxBuffer[6]);
 					_isOpenBbs = (type & OpenBbsVariantFlag) != 0;
 					_controllerType = (Controller)(type & ~OpenBbsVariantFlag);
+					if (!Enum.IsDefined(typeof(Controller), _controllerType))
+					{
+						_controllerType = Controller.Unknown;
+					}
 
 					Connected?.Invoke(ControllerType, String.Format("{0} {1}.{2}.{3}", _isOpenBbs ? "OpenBBS" : "bbs-fw", major, minor, patch), ConfigVersion);
 
@@ -408,29 +411,10 @@ namespace BBSFW.Model
 			{
 				var cfg = new Configuration(ControllerType);
 
-				switch(version)
+				if (!cfg.ParseFromBuffer(version, _rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray()))
 				{
-					case 1:
-						cfg.ParseFromBufferV1(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
-						break;
-					case 2:
-						cfg.ParseFromBufferV2(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
-						break;
-					case 3:
-						cfg.ParseFromBufferV3(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
-						break;
-					case 4:
-						cfg.ParseFromBufferV4(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
-						break;
-					case 5:
-						cfg.ParseFromBufferV5(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
-						break;
-					case 6:
-						cfg.ParseFromBufferV6(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
-						break;
-					case 7:
-						cfg.ParseFromBufferV7(_rxBuffer.Skip(4).Take(Configuration.GetByteSize(version)).ToArray());
-						break;
+					// version and size were verified when the message header was received
+					return Discard;
 				}
 
 				_readConfigCq.Complete(cfg);

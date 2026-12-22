@@ -1,6 +1,6 @@
 # OpenBBS Tool
 
-OpenBBS Tool configures a controller running OpenBBS firmware. It is a Windows program, download `OpenBBSTool.exe` from the [releases](../../releases). It needs the [.NET 6 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/6.0) (x64); Windows offers to download it if it is missing.
+OpenBBS Tool configures a controller running OpenBBS firmware. It is a Windows program, download `OpenBBSTool.exe` from the [releases](../../releases). It needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64); Windows offers to download it if it is missing.
 
 The program is not signed, so Windows may show a "Windows protected your PC" warning the first time. Choose **More info**, then **Run anyway**.
 
@@ -13,7 +13,7 @@ OpenBBS firmware must be configured with OpenBBS Tool. The bbs-fw config tool do
 3. Select the cable's COM port and click **Connect**.
 4. Power on the controller.
 
-The tool shows the controller type and firmware, for example "OpenBBS 1.1.1".
+The tool shows the controller type and firmware, for example "OpenBBS 1.2.0".
 
 * **Flash > Read** loads the settings stored in the controller.
 * **Flash > Write** stores the settings shown in the tool. **Power the controller off and on afterwards**, several settings are only applied at startup.
@@ -60,14 +60,18 @@ Time the shift sensor signal must be present before it counts as a gear shift, 1
 
 Number of magnets on the wheel for the speed sensor. OpenBBS reads speed correctly with several magnets. More magnets make the speed reading respond faster at low speed.
 
-### Pretension Chain, Pretension Speed Cutoff, Pretension Current (%)
+### Pretension Chain, Pretension Mode, Pretension Speed Cutoff, Pretension Current (%)
 
 Pretension keeps the motor turning at a low current while you coast, so the drivetrain is already taut when you pedal or use the throttle again. It is off by default and needs the speed sensor.
 
-* It is active above the **Pretension Speed Cutoff** and releases a little below it.
+* **Pretension Mode** selects when it is applied:
+  * **Coasting** (default): whenever you coast above the cutoff speed.
+  * **Backpedal**: only after you pedal backwards about a quarter turn while above the cutoff speed. It then stays on until you brake, pedal forwards again or slow down below the cutoff speed. After that it stays off until the next backpedal.
+* It is only applied above the **Pretension Speed Cutoff** and releases a little below it. It is never applied at standstill, also with the cutoff set to 0.
 * **Pretension Current** is 1 to 10 percent of Max Current, default 3. The motor only accepts whole percent steps. Too low and nothing happens, too high and the bike is pushed along while coasting. Start low and go up one step at a time.
-* Braking cancels it. It comes back half a second after the brake is released if the bike is still above the cutoff speed.
+* Braking cancels it. In Coasting mode it comes back half a second after the brake is released if the bike is still above the cutoff speed. In Backpedal mode it stays off, and a backpedal is ignored while braking and for half a second after.
 * It is not applied on disabled assist levels such as level 0.
+* On a Cruise level it is applied while cruise is disengaged. In Backpedal mode, pedaling backwards half a turn both disengages cruise and starts pretension.
 
 While pretension is active the bike slows down less when you stop pedaling. Use the brakes as usual.
 

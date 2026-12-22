@@ -259,6 +259,35 @@ bool pas_is_pedaling_backwards()
 	return period_length > 0 && direction_backward;
 }
 
+static uint16_t pas_get_direction_pulses(uint8_t backward)
+{
+	uint16_t period_length;
+	uint16_t pulses;
+	uint8_t direction_backward;
+	ET0 = 0; // disable timer0 interrupts
+	period_length = pas_period_length;
+	pulses = pas_pulse_counter;
+	direction_backward = pas_direction_backward;
+	ET0 = 1;
+
+	if (period_length == 0 || direction_backward != backward)
+	{
+		return 0;
+	}
+
+	return pulses;
+}
+
+uint16_t pas_get_forward_pulses()
+{
+	return pas_get_direction_pulses(0);
+}
+
+uint16_t pas_get_backward_pulses()
+{
+	return pas_get_direction_pulses(1);
+}
+
 void speed_sensor_set_signals_per_rpm(uint8_t num_signals)
 {
 	uint16_t min_pulse;
@@ -315,16 +344,6 @@ uint16_t speed_sensor_get_rpm_x10()
 	}
 
 	return 0;
-}
-
-uint16_t torque_sensor_get_nm_x100()
-{
-	return 0;
-}
-
-bool torque_sensor_ok()
-{
-	return true;
 }
 
 
@@ -470,7 +489,11 @@ void sensors_timer0_isr() // runs every 100us, see timers.c
 
 		if (pas1 && !pas_prev1 /* && pas_period_counter > PAS_SENSOR_MIN_PULSE_MS_X10 */)
 		{
-			pas_pulse_counter++;
+			// do not allow wraparound, pedaling would be seen as just started
+			if (pas_pulse_counter < 65535)
+			{
+				pas_pulse_counter++;
+			}
 
 			if (pas_direction_backward != pas2)
 			{
@@ -503,7 +526,9 @@ void sensors_timer0_isr() // runs every 100us, see timers.c
 				pas_period_counter++;
 			}
 			
-			if (pas_period_length > 0 && pas_period_counter > pas_stop_delay_periods)
+			// Also when no pulse period is stored (pulses further apart than stop delay),
+			// otherwise such pulses are counted up over any length of time.
+			if (pas_period_counter > pas_stop_delay_periods)
 			{
 				pas_period_length = 0;
 				pas_pulse_counter = 0;
