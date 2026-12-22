@@ -4,7 +4,18 @@ Open source firmware and configuration tool for the Bafang BBS02 and BBSHD mid-d
 
 OpenBBS is a fork of [bbs-fw](https://github.com/danielnilsson9/bbs-fw) by Daniel Nilsson. It started from the bbs-fw development branch after release 1.5.0 and focuses on making the firmware dependable on the BBS02. All of the original functionality for the BBS02 and BBSHD is kept; credit for the design and nearly all of the code belongs to the bbs-fw project.
 
+**Thank you, Daniel Nilsson.** OpenBBS exists because Daniel reverse engineered the Bafang controllers, wrote bbs-fw and its config tool, and published all of it as open source. Thanks also to everyone who contributed to bbs-fw.
+
 OpenBBS is maintained by Alex Janecek and was developed with assistance from Claude (Anthropic).
+
+**Donations.** If OpenBBS is useful to you:
+
+* [Donate to Daniel Nilsson](https://www.paypal.com/donate/?business=LVAYFCMQYN8F4&no_recurring=0&item_name=BBSHD-FW&currency_code=USD), the author of bbs-fw
+* [Donate to Alex Janecek](https://buy.stripe.com/9B6eVd6UYgZX0Tf8g16Zy00), the maintainer of OpenBBS
+
+If you are going to pick one, pick Daniel.
+
+**Which controllers?** OpenBBS is mostly tested on my own two BBS02B controllers, a stock one and one from Luna Cycle with upgraded MOSFETs. It might work on the BBSHD, a firmware file is provided, but it has not been run on one. See [Status and tested hardware](#status-and-tested-hardware).
 
 ⚠️ Warning: The firmware should NOT be flashed or configured while the eBike battery is charging!
 
@@ -18,14 +29,26 @@ OpenBBS is developed and tested by one person on his own bikes. Treat it as expe
 
 | Hardware | Status |
 |---|---|
-| BBS02B, MCU STC15F2K60S2 | **Tested.** Two BBS02B controllers, one stock and one with upgraded MOSFETs (the MCU type was read from the upgraded one), with throttle, gear sensor, brake sensors and a speed sensor with two magnets |
+| BBS02B, MCU STC15F2K60S2 | **Tested.** Two BBS02B controllers, one stock and one from Luna Cycle with upgraded MOSFETs (the MCU type was read from the Luna one), with throttle, gear sensor, brake sensors and a speed sensor with two magnets |
 | BBS02B, MCU IAP15F2K61S2 | Not tested |
-| BBSHD | **Not tested.** The firmware builds and a firmware file is provided, but none of the OpenBBS changes have been run on a BBSHD |
+| BBSHD | **Might work, not tested.** The BBSHD shares almost all of its code with the BBS02, the firmware builds and a firmware file is provided, but none of the OpenBBS changes have been run on a BBSHD. If you try it, please report how it goes |
 | TSDZ2 | Not supported. bbs-fw supports it, OpenBBS removed it in version 1.2.0 because it could not be tested |
-| Display | Tested with the Bafang SW102T |
+| Display | Tested with the Bafang SW102T and 600C |
 | Android app | Tested on an Amazon Fire tablet, Fire OS 7 (Android 9) |
 
-## How OpenBBS differs from bbs-fw
+## Changes since bbs-fw 1.5.0
+
+In short, compared with bbs-fw 1.5.0:
+
+* **Fixes for the BBS02.** Noise on the shift sensor input no longer cuts power in and out, and the brake and throttle inputs are filtered too.
+* **Fixes for faults found by review and testing:** the low voltage ramp down, throttle fault handling, speed reading with several magnets, communication with the motor control MCU, and an assist dropout after long pedaling.
+* **Settings are checked** by the firmware and the tools, and are kept when updating OpenBBS.
+* **Drivetrain pretension**, with a configurable current and an optional backpedal start.
+* **A safer config tool**, and a new config tool for Android.
+* **Tests** for the ride logic, the settings storage and the tools, run on every change.
+* **TSDZ2 support is removed.**
+
+The details follow below.
 
 OpenBBS has its own version numbering (starting at 1.0.0) and its own settings format. **OpenBBS firmware must be configured with OpenBBS Tool.** The bbs-fw config tool does not work with it, and OpenBBS Tool cannot write settings to bbs-fw firmware.
 
@@ -65,6 +88,8 @@ See [Flashing OpenBBS](docs/Flashing.md) for the full procedure.
 * Communication errors show a message instead of closing the tool.
 * Reset Configuration and Reset Voltage Calibration ask for confirmation.
 * After writing, the tool reminds you to power cycle the controller. Several settings are only applied at startup.
+* The torque sensor settings are gone, they were only used by the TSDZ2.
+* **OpenBBS Tool for Android** is new. It has the same screens, limits and settings file format as the Windows tool and connects with a USB OTG serial adapter.
 
 ## Building
 
@@ -106,14 +131,21 @@ cd src/android
 
 OpenBBS is released under the GPL License, Version 3, the same license as bbs-fw. See [LICENSE](LICENSE).
 
-* bbs-fw, Copyright (C) Daniel Nilsson. If you find this work useful, consider supporting the original project with a [donation](https://www.paypal.com/donate/?business=LVAYFCMQYN8F4&no_recurring=0&item_name=BBSHD-FW&currency_code=USD) to its author.
+* bbs-fw, Copyright (C) Daniel Nilsson.
 * OpenBBS modifications, Copyright (C) Alex Janecek, 2026, developed with assistance from Claude (Anthropic).
 
 Please report problems with OpenBBS to this project, not to bbs-fw.
 
+**Donations.** If OpenBBS is useful to you:
+
+* [Donate to Daniel Nilsson](https://www.paypal.com/donate/?business=LVAYFCMQYN8F4&no_recurring=0&item_name=BBSHD-FW&currency_code=USD), the author of bbs-fw
+* [Donate to Alex Janecek](https://buy.stripe.com/9B6eVd6UYgZX0Tf8g16Zy00), the maintainer of OpenBBS
+
+If you are going to pick one, pick Daniel.
+
 ## Known Issues
 * ⚠️ bbs-fw lists itself as unstable on BBS02 controllers. OpenBBS fixes the causes found so far (see above) but has only been run on two BBS02B controllers.
-* Not tested on BBSHD, see [Status and tested hardware](#status-and-tested-hardware).
+* Might work on the BBSHD but is not tested on one, see [Status and tested hardware](#status-and-tested-hardware).
 * Pretension current can only be set in whole percent of max current, this is a limit of the motor control protocol.
 
 ## Features inherited from bbs-fw
