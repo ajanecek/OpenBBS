@@ -11,7 +11,7 @@ OpenBBS is maintained by Alex Janecek and was developed with assistance from Cla
 **Donations.** If OpenBBS is useful to you:
 
 * [Donate to Daniel Nilsson](https://www.paypal.com/donate/?business=LVAYFCMQYN8F4&no_recurring=0&item_name=BBSHD-FW&currency_code=USD), the author of bbs-fw
-* [Donate to Alex Janecek](https://buy.stripe.com/9B6eVd6UYgZX0Tf8g16Zy00), the maintainer of OpenBBS
+* [Donate to Alex Janecek](https://buy.stripe.com/3cI00jgvygZXcBX8g16Zy01), the maintainer of OpenBBS
 
 If you are going to pick one, pick Daniel.
 
@@ -139,7 +139,7 @@ Please report problems with OpenBBS to this project, not to bbs-fw.
 **Donations.** If OpenBBS is useful to you:
 
 * [Donate to Daniel Nilsson](https://www.paypal.com/donate/?business=LVAYFCMQYN8F4&no_recurring=0&item_name=BBSHD-FW&currency_code=USD), the author of bbs-fw
-* [Donate to Alex Janecek](https://buy.stripe.com/9B6eVd6UYgZX0Tf8g16Zy00), the maintainer of OpenBBS
+* [Donate to Alex Janecek](https://buy.stripe.com/3cI00jgvygZXcBX8g16Zy01), the maintainer of OpenBBS
 
 If you are going to pick one, pick Daniel.
 
@@ -164,7 +164,13 @@ If you are going to pick one, pick Daniel.
 * ✅ Display motor/controller temperature on standard display.
 * ✅ Use of speed sensor is optional.
 
-![Config Tool](https://github.com/user-attachments/assets/1534c303-b25f-4fa4-8b37-5b74ade4a800)
+OpenBBS Tool for Windows:
+
+![OpenBBS Tool for Windows, System tab](docs/images/windows-system.png)
+
+OpenBBS Tool for Android:
+
+<img src="docs/images/android-system.png" alt="OpenBBS Tool for Android, System tab" width="400">
 
 ## Supported Hardware
 

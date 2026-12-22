@@ -6,6 +6,8 @@ The program is not signed, so Windows may show a "Windows protected your PC" war
 
 OpenBBS firmware must be configured with OpenBBS Tool. The bbs-fw config tool does not work with it. OpenBBS Tool can read settings from bbs-fw firmware but cannot write to it.
 
+![OpenBBS Tool for Windows, System tab](images/windows-system.png)
+
 ## Connecting
 
 1. Power off the controller.
@@ -15,6 +17,8 @@ OpenBBS firmware must be configured with OpenBBS Tool. The bbs-fw config tool do
 
 The tool shows the controller type and firmware, for example "OpenBBS 1.2.0".
 
+![Connection tab, connected to a BBS02 running OpenBBS 1.2.0](images/windows-connection.png)
+
 * **Flash > Read** loads the settings stored in the controller.
 * **Flash > Write** stores the settings shown in the tool. **Power the controller off and on afterwards**, several settings are only applied at startup.
 * **Flash > Reset** restores default settings in the controller.
@@ -22,9 +26,21 @@ The tool shows the controller type and firmware, for example "OpenBBS 1.2.0".
 
 The display and the programming cable use the same connector, so the event log can only be used with the display unplugged.
 
+The **Assist Levels** tab holds the settings of each assist level:
+
+![Assist Levels tab](images/windows-assist-levels.png)
+
+The **Event Log** tab shows what the firmware reports while it runs:
+
+![Event Log tab](images/windows-event-log.png)
+
 ## Android
 
 OpenBBS Tool is also available as an Android app, for tablets and phones with a USB port that supports USB host mode (OTG). It has the same screens and settings as the Windows program, and settings files can be exchanged between the two.
+
+| Connection | System | Assist Levels | Event Log |
+|---|---|---|---|
+| <img src="images/android-connection.png" alt="Android app, Connection tab" width="200"> | <img src="images/android-system.png" alt="Android app, System tab" width="200"> | <img src="images/android-assist-levels.png" alt="Android app, Assist Levels tab" width="200"> | <img src="images/android-event-log.png" alt="Android app, Event Log tab" width="200"> |
 
 You need a USB OTG adapter to plug the programming cable into the device. To find out whether a device supports the cable before installing, try a serial terminal app such as Serial USB Terminal, if it lists the cable the device will work.
 
