@@ -76,3 +76,55 @@ jobs:
       - name: Test and build
         working-directory: src/android
         run: ./gradlew testDebugUnitTest assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: src/android/app/build/outputs/apk/debug/app-debug.apk
+
+  # Pushing a tag openbbs-v<version> publishes the built files as a GitHub release.
+  # The prefix keeps OpenBBS tags apart from the v<version> tags of bbs-fw.
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/openbbs-v')
+    needs: [firmware, tool, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#openbbs-v}"
+          mkdir release
+          cp artifacts/firmware/openbbs-bbs02.hex "release/openbbs-$version-bbs02.hex"
+          cp artifacts/firmware/openbbs-bbshd.hex "release/openbbs-$version-bbshd-UNTESTED.hex"
+          cp artifacts/tool/OpenBBSTool.exe release/OpenBBSTool.exe
+          cp artifacts/android/app-debug.apk "release/OpenBBSTool-$version.apk"
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME"
+          cat > notes.md <<NOTES
+          Firmware and config tools for the Bafang BBS02 and BBSHD.
+
+          | File | |
+          |---|---|
+          | \`openbbs-$version-bbs02.hex\` | Firmware for the BBS02 |
+          | \`openbbs-$version-bbshd-UNTESTED.hex\` | Firmware for the BBSHD, not tested on a BBSHD |
+          | \`OpenBBSTool.exe\` | Config tool for Windows, needs the .NET 8 Desktop Runtime |
+          | \`OpenBBSTool-$version.apk\` | Config tool for Android, installed manually (not on the Play Store) |
+
+          * [What is in OpenBBS and what changed since bbs-fw 1.5.0]($base/README.md)
+          * [Flashing the firmware]($base/docs/Flashing.md)
+          * [Using the config tools]($base/docs/Config-Tool.md)
+
+          Do not flash or configure while the battery is charging. Use at your own risk.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "OpenBBS $version" \
+            --notes-file notes.md
